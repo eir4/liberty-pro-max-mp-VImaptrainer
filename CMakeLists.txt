@@ -18,7 +18,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
 
 # x86recomp: the lifter, x87 model and runtime (vendor/x86recomp, the
-# commit pinned in X86RECOMP, on Awis13/x86recomp's `liberty` branch).
+# commit pinned in X86RECOMP, on eir4/x86recomp's `liberty` branch: Awis13's plus the WIC decoder and static TLS the minimap plugin needs).
 set(X86RECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/x86recomp"
     CACHE PATH "x86recomp source tree")
 set(DXVK_NATIVE_DIR "" CACHE PATH "dxvk-native install prefix (opt-in d3d9 backend)")

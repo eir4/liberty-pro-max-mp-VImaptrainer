@@ -2,7 +2,7 @@
 
 ```bash
 brew install cmake ninja sdl3 ffmpeg llvm@22 glslang spirv-cross python
-git clone --branch liberty https://github.com/Awis13/x86recomp vendor/x86recomp
+git clone --branch liberty https://github.com/eir4/x86recomp vendor/x86recomp
 git -C vendor/x86recomp checkout "$(cut -d' ' -f2 X86RECOMP)"
 export GTAIV_GAME_DIR="/path/to/Grand Theft Auto IV"
 
