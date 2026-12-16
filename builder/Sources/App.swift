@@ -13,7 +13,7 @@ enum Main {
     setvbuf(stdout, nil, _IOLBF, 0)  // the windowless modes' log, line by line
     if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {  // the window as a PNG (layout checks)
       Task { @MainActor in
-        let r = ImageRenderer(content: ContentView().environmentObject(Engine()).frame(width: 620)
+        let r = ImageRenderer(content: ContentView().environmentObject(Engine()).environmentObject(IOSEngine()).frame(width: 620)
           .background(Color(nsColor: .windowBackgroundColor)))
         r.scale = 2
         if let img = r.nsImage, let tiff = img.tiffRepresentation,
@@ -56,11 +56,13 @@ enum Main {
 
 struct BuilderApp: App {
   @StateObject private var engine = Engine()
+  @StateObject private var ios = IOSEngine()
 
   var body: some Scene {
     Window("Liberty Pro Max Builder", id: "main") {
       ContentView()
         .environmentObject(engine)
+        .environmentObject(ios)
         .frame(width: 620)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -70,6 +72,7 @@ struct BuilderApp: App {
 
 struct ContentView: View {
   @EnvironmentObject var engine: Engine
+  @EnvironmentObject var ios: IOSEngine
   @State private var showLog = false
 
   var body: some View {
@@ -113,8 +116,29 @@ struct ContentView: View {
       }
       .disabled(engine.building)
 
+      Card(number: 5, title: "App icon (optional)", state: .none) {
+        DropZone(text: engine.customIcon?.lastPathComponent ?? "Choose a picture (1024×1024 PNG is best)",
+                 symbol: "app.dashed", allowsDirectories: false) { engine.customIcon = $0 }
+        if engine.customIcon != nil {
+          Button("Use the standard icon") { engine.customIcon = nil }
+        }
+      }
+      .disabled(engine.building || ios.running)
+
+      Card(number: 6, title: "Mods", state: .none) {
+        HStack {
+          Text("Each folder in the mods folder is a mod; the Mac app reads it there, and the iPad and iPhone builds copy it over.")
+            .font(.callout).foregroundStyle(.secondary)
+          Spacer()
+          Button("Open Mods Folder") { Engine.openModsFolder() }
+        }
+      }
+
       Divider()
       buildSection
+
+      Divider()
+      iosSection
     }
     .padding(26)
   }
@@ -155,6 +179,64 @@ struct ContentView: View {
         Picker("Playlist mode", selection: $engine.radioOptions.split) {
           Text("Separate GTA IV and Episodes").tag(true)
           Text("Share GTA IV and Episodes playlists").tag(false)
+        }
+      }
+    }
+  }
+
+  /// iPad and iPhone, by cable: the build, the install, the game's files, the .ipa.
+  @ViewBuilder private var iosSection: some View {
+    Card(number: 7, title: "iPad or iPhone (optional)", state: ios.xcode) {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Builds the app, installs it over the cable (Lightning or USB-C), copies the game and your mods, and leaves an .ipa. Needs the Liberty Pro Max source folder (after ./install.sh once), Xcode, and a paid Apple developer account signed in to Xcode.")
+          .font(.callout).foregroundStyle(.secondary)
+        DropZone(text: ios.source?.path ?? "Drop the Liberty Pro Max source folder here",
+                 symbol: "folder.badge.gearshape") { ios.setSource($0) }
+        if case .bad(let message) = ios.sourceCheck { Text(message).font(.callout).foregroundStyle(.orange) }
+        TextField("Apple developer team ID (Xcode › Settings › Accounts)", text: $ios.team)
+          .textFieldStyle(.roundedBorder)
+        HStack {
+          Picker("Device", selection: $ios.selected) {
+            if ios.devices.isEmpty { Text("No iPad or iPhone found: cable, unlocked, Developer Mode on").tag("") }
+            ForEach(ios.devices) { Text($0.label).tag($0.udid) }
+          }
+          Button("Refresh") { Task { await ios.refresh() } }
+        }
+        Toggle("Leave the game's 15 GB alone (already copied)", isOn: $ios.skipGame)
+        Toggle("Also rebuild the Mac app with the same mods", isOn: $ios.alsoMac)
+        if ios.running {
+          HStack {
+            ProgressView().controlSize(.small)
+            Text(ios.step).font(.callout).lineLimit(1)
+            Spacer()
+            Button("Stop") { ios.cancel() }
+          }
+        } else {
+          HStack {
+            if let failure = ios.failure {
+              Label(failure, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red).lineLimit(2).font(.callout)
+            } else if let ipa = ios.ipa {
+              Label("Installed. The .ipa: \(ipa.path)", systemImage: "checkmark.seal.fill")
+                .foregroundStyle(.green).lineLimit(2).font(.callout)
+              Button("Show .ipa") { NSWorkspace.shared.activateFileViewerSelecting([ipa]) }
+            }
+            Spacer()
+            Button("Build for iPad / iPhone") { ios.build(icon: engine.customIcon) }
+              .disabled(!ios.canBuild || engine.building)
+          }
+        }
+        if !ios.log.isEmpty {
+          DisclosureGroup("iPad and iPhone details") {
+            ScrollView {
+              Text(ios.log.suffix(200).joined(separator: "\n"))
+                .font(.system(size: 11, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+            .frame(height: 160)
+          }
+          .font(.caption)
         }
       }
     }

@@ -5,7 +5,8 @@
 # and, given a device id, installs it:
 #   - the runtime's dylibs and SDL3 into Frameworks/;
 #   - the icon through an asset catalog (ICONS/icon1024.png, tvOS: ICONS/tvos/);
-#   - the provisioning profile (PROFILE) and entitlements, then the signature.
+#   - the provisioning profile (PROFILE) and entitlements, then the signature;
+#   - OUT/LibertyProMax.ipa: the signed app zipped as an .ipa.
 # The game's files are not in the bundle (15 GB): tools/ios_push_game.py
 # copies them into the app's Documents/game over the cable.
 # Machine settings come from the environment (or tools/local.env):
@@ -134,6 +135,15 @@ codesign --force --sign $SIGN_ID --entitlements $ent --timestamp=none \
          --generate-entitlement-der $app
 codesign --verify --strict $app
 echo "signed: $app ($(du -sh $app | cut -f1))"
+# The same app as an .ipa (a zip of Payload/<app>), for Finder, Apple
+# Configurator or a sideloading tool; signed for the devices in the profile.
+ipa=$OUT/LibertyProMax.ipa
+rm -rf $OUT/ipa-staging $ipa
+mkdir -p $OUT/ipa-staging/Payload
+ditto $app $OUT/ipa-staging/Payload/LibertyProMax.app
+(cd $OUT/ipa-staging && ditto -c -k --norsrc --noextattr --keepParent Payload $ipa)
+rm -rf $OUT/ipa-staging
+echo "ipa: $ipa ($(du -sh $ipa | cut -f1))"
 if [[ -n $device ]]; then
   xcrun devicectl device install app --device $device $app
 fi

@@ -62,3 +62,37 @@ The recovery action is unavailable when `GTAIV.exe` is missing or empty.
 
 The app's icon is made on your Mac from the logo in your own game files,
 as on the iPad.
+
+## Rebuilding with your mods, a custom icon, the .ipa
+
+After the first `./install.sh` and `./install-ios.sh`, one command rebuilds
+what you changed (a manifest, `VIMinimap.asi`, the pinned x86recomp, the
+mods) for the Mac, the iPad or iPhone, or both:
+
+```bash
+./rebuild.sh --mac                      # the Mac app, into /Applications
+./rebuild.sh --ipad --no-game           # the iPad, without re-checking the 15 GB
+./rebuild.sh --iphone --mac             # the iPhone and the Mac
+./rebuild.sh --ipad --icon ~/Pictures/icon.png
+```
+
+- The game's code is translated again only when what it is made from
+  changed (`out/lift.stamp`); `--lift` forces it.
+- `--icon FILE` uses your own picture as the app's icon (a square 1024×1024
+  PNG is best; it is centred and cropped square, and transparency becomes
+  black on iOS). It is remembered as `APP_ICON` in `tools/local.env`; the
+  game's own logo is the icon without it.
+- Every iOS build leaves the signed app as an `.ipa`:
+  `out/apple/out/LibertyProMax.ipa` (the Apple TV's in `out-tvos`). It
+  installs only on the devices in its signing profile.
+- The cable can be Lightning or USB-C: `devicectl` does not care. `--device
+  ID` picks one when several are connected.
+- The mods folder goes to the device with each run; the minimap plugin
+  (`VIMinimap.asi` and `VIMinimap/`) goes with the game's files, or alone
+  with `--no-game`.
+
+The **Liberty Pro Max Builder** app does the same without a terminal: its
+icon card, mods card and the iPad / iPhone card (the source folder, your team
+ID, the connected device, Build). Its Mac build does not include the minimap
+plugin yet; tick **Also rebuild the Mac app with the same mods** in the iPad /
+iPhone card to build the Mac app with it.

@@ -1,0 +1,8 @@
+# VIMinimap.asi, lifted as a module next to GTAIV.exe (tools/lift.sh).
+# Its statically linked MinHook would patch the game's code at run time;
+# there is no code to patch here, so these three are host stubs
+# (src/minimap.cpp) that record the target and report success. The radar
+# detour is reached through the replaced radar function instead.
+replace 10025AE0 MH_Initialize
+replace 100258A0 MH_CreateHook
+replace 10025AC0 MH_EnableHook

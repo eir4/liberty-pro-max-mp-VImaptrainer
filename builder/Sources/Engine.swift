@@ -29,6 +29,11 @@ final class Engine: ObservableObject {
   @Published private(set) var radioCheck: Check = .none
   @Published private(set) var radioInstalled = false
   @Published var fusionFixArchive: URL?
+  // The player's own picture as the app's icon (the Mac app here; the iPad
+  // and iPhone builds take it too).
+  @Published var customIcon: URL? {
+    didSet { UserDefaults.standard.set(customIcon?.path, forKey: "CustomIcon") }
+  }
   // The Command Line Tools (clang, the macOS SDK, objdump, python3).
   @Published var tools: Check = .none
   @Published var toolsOutdated = false  // installed but too old: the installer cannot help
@@ -59,6 +64,10 @@ final class Engine: ObservableObject {
   }
 
   init(loadSavedGame: Bool = true) {
+    if loadSavedGame, let icon = UserDefaults.standard.string(forKey: "CustomIcon"),
+       FileManager.default.fileExists(atPath: icon) {
+      customIcon = URL(fileURLWithPath: icon)
+    }
     if loadSavedGame, let saved = UserDefaults.standard.string(forKey: "GameFolder") {
       Task { await self.setGame(URL(fileURLWithPath: saved)) }
     }
@@ -205,6 +214,7 @@ final class Engine: ObservableObject {
     guard canBuild, let input = gameInput else { return }
     let installer = patch
     let fusionFix = fusionFixArchive
+    let icon = customIcon
     let request = restoreRadio ? radioInput.map { RadioRequest(input: $0, options: radioOptions) } : nil
     building = true
     failure = nil
@@ -213,7 +223,7 @@ final class Engine: ObservableObject {
     log.removeAll()
     buildTask = Task {
       do {
-        let app = try await runBuild(input: input, patch: installer, radio: request, fusionFix: fusionFix)
+        let app = try await runBuild(input: input, patch: installer, radio: request, fusionFix: fusionFix, icon: icon)
         built = app
         step = "Done"
         progress = 1
@@ -229,7 +239,8 @@ final class Engine: ObservableObject {
 
   func again() { built = nil }
 
-  private func runBuild(input: GameInput, patch: URL?, radio: RadioRequest?, fusionFix: URL?) async throws -> URL {
+  private func runBuild(input: GameInput, patch: URL?, radio: RadioRequest?, fusionFix: URL?,
+                        icon: URL?) async throws -> URL {
     let work = Engine.work
     let gen = work.appendingPathComponent("generated")
     try FileManager.default.createDirectory(at: gen.appendingPathComponent("native"), withIntermediateDirectories: true)
@@ -334,6 +345,14 @@ final class Engine: ObservableObject {
         try fm.moveItem(at: fusionData, to: resources.appendingPathComponent("fusionfix", isDirectory: true))
       }
     }.value
+    if let icon {
+      step = "Making the icon"
+      let resources = staged.appendingPathComponent("Contents/Resources", isDirectory: true)
+      try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+      try await Icon.makeICNS(from: icon, to: resources.appendingPathComponent("AppIcon.icns"))
+      _ = await Run.run("/usr/bin/plutil", ["-replace", "CFBundleIconFile", "-string", "AppIcon",
+                                            staged.appendingPathComponent("Contents/Info.plist").path])
+    }
     // AppleDouble "._" files (a Builder zip opened with an unzipper other than
     // Archive Utility, or an older release) are unsealed contents to codesign,
     // and extended attributes go too, quarantine with them.
@@ -420,5 +439,15 @@ final class Engine: ObservableObject {
     }
     try Task.checkCancellation()
     if let failed { throw Failure("\(label) failed:\n\(failed)") }
+  }
+}
+
+extension Engine {
+  /// ~/Library/Application Support/gtaiv/drive_c/mods, made if need be.
+  static func openModsFolder() {
+    let url = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support/gtaiv/drive_c/mods", isDirectory: true)
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    NSWorkspace.shared.open(url)
   }
 }

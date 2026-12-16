@@ -19,9 +19,28 @@ have=$(shasum -a 256 "$exe" | cut -d' ' -f1)
 lift="${LIFTER:-$here/out/build/release/x86recomp/tools/lifter/recomp_lift}"
 [ -x "$lift" ] || { echo "build first (cmake --preset release && cmake --build --preset release): no $lift"; exit 1; }
 
+# The optional minimap module: VIMinimap.asi next to GTAIV.exe is lifted in
+# the same run (a module has to be lifted with the exe). Its symbols are
+# made from the file itself into generated/symbols_viminimap/.
+module_args=()
+asi="$GTAIV_GAME_DIR/VIMinimap.asi"
+if [ -f "$asi" ]; then
+  pe_symbols="${PE_SYMBOLS:-$here/vendor/x86recomp/tools/pe_symbols.py}"
+  [ -f "$pe_symbols" ] || { echo "no $pe_symbols (set PE_SYMBOLS)"; exit 1; }
+  msym="$here/generated/symbols_viminimap"
+  mkdir -p "$msym"
+  python3 -I "$pe_symbols" "$asi" --out "$msym" > /dev/null
+  printf 'entry\tmin\tmax\tchunks\tthunk\tnoreturn\tcallconv\tname\n' > "$msym/functions.tsv"
+  printf 'jmp\ttargets\n' > "$msym/jumptables.tsv"
+  : > "$msym/lifter.manifest"
+  module_args=(--module VIMinimap.asi --symbols "$msym" --manifest "$here/manifest/viminimap.manifest")
+  echo "lift.sh: lifting VIMinimap.asi too"
+fi
+
 echo "lift.sh: lifting GTAIV.exe"
 (cd "$GTAIV_GAME_DIR" && "$lift" --exe GTAIV.exe --symbols "$here/symbols/gtaiv" \
-  --manifest "$here/manifest/gtaiv.manifest" --out "$here/generated" "$@")
+  --manifest "$here/manifest/gtaiv.manifest" --out "$here/generated" \
+  ${module_args[@]+"${module_args[@]}"} "$@")
 
 echo "lift.sh: translating $(wc -l < "$here/manifest/native.list" | tr -d ' ') hot functions"
 mkdir -p "$here/generated/native"

@@ -896,3 +896,6 @@ hook 0088A1ED 0088A1F3   # mov cl,[font]: a CJK string drawn with font 2, before
 hook 00884BC0 00884BC3   # sub esp,0x24: the string-width function, the same font
 hook 00884121 00884128   # mov cl,[slot font]: the menus' per-character width, font 2 for CJK
 hook 00858DE6 00858DF7   # the loading screen's save name: copied wide in Chinese, not through bytes
+# The radar draw: replaced so the optional minimap module (viminimap.manifest)
+# can take it over; without the module its lifted body runs unchanged.
+replace 00D498A0 Radar

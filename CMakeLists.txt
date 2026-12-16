@@ -36,7 +36,7 @@ add_subdirectory("${X86RECOMP_DIR}" x86recomp)
 recomp_add_lifted(gtaiv_lifted "${CMAKE_CURRENT_SOURCE_DIR}/generated")
 if(TARGET gtaiv_lifted)
   add_executable(gtaiv src/main.cpp src/game_args.cpp src/language.cpp src/paul.cpp src/integrity.cpp src/diagnostics.cpp src/widescreen.cpp src/crt_math.cpp
-    src/bench.cpp src/fixes.cpp src/jobs.cpp src/options.cpp src/perf.cpp src/episodes.cpp src/mods.cpp src/threads.cpp src/native.cpp src/pad_icons.cpp
+    src/bench.cpp src/fixes.cpp src/jobs.cpp src/options.cpp src/perf.cpp src/episodes.cpp src/mods.cpp src/threads.cpp src/native.cpp src/pad_icons.cpp src/minimap.cpp
     src/saves.cpp
     src/pad_feedback.cpp
     src/spatial_audio.cpp
@@ -75,6 +75,17 @@ if(TARGET gtaiv_lifted)
                         recomp_dbghelp recomp_wmvcore
                         recomp_gfx)  # gfx::ExactTargetScope, which src/fixes.cpp holds
   set_target_properties(gtaiv PROPERTIES ENABLE_EXPORTS ON)  # names in fault backtraces
+  # The minimap plugin (VIMinimap.asi), when tools/lift.sh lifted it with the
+  # exe: its module's code is in generated/, src/minimap.cpp joins it to the
+  # game's radar, and its PNG loading needs recomp_wic (x86recomp's WIC).
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/gen_viminimap_000.cpp")
+    target_compile_definitions(gtaiv PRIVATE GTAIV_MINIMAP_MODULE=1)
+    if(TARGET recomp_wic)
+      target_link_libraries(gtaiv PRIVATE recomp_wic)
+    else()
+      message(WARNING "VIMinimap.asi is lifted but x86recomp has no recomp_wic (needs ffmpeg): the minimap cannot load its images")
+    endif()
+  endif()
   if(APPLE)
     # The system's preferred languages (main.cpp).
     target_link_libraries(gtaiv PRIVATE "-framework CoreFoundation")

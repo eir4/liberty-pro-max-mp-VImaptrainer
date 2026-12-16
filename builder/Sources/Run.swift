@@ -116,3 +116,77 @@ final class Drain: @unchecked Sendable {
     return String(decoding: data, as: UTF8.self)
   }
 }
+
+/// Complete lines out of a stream of bytes.
+final class LineBuffer: @unchecked Sendable {
+  private let lock = NSLock()
+  private var pending = Data()
+  private let emit: @Sendable (String) -> Void
+
+  init(_ emit: @escaping @Sendable (String) -> Void) { self.emit = emit }
+
+  func add(_ d: Data) {
+    lock.lock()
+    pending.append(d)
+    var lines: [String] = []
+    while let i = pending.firstIndex(of: 0x0A) {
+      lines.append(String(decoding: pending[pending.startIndex..<i], as: UTF8.self))
+      pending.removeSubrange(pending.startIndex...i)
+    }
+    lock.unlock()
+    for line in lines { emit(line) }
+  }
+
+  func flush() {
+    lock.lock()
+    let rest = pending
+    pending = Data()
+    lock.unlock()
+    if !rest.isEmpty { emit(String(decoding: rest, as: UTF8.self)) }
+  }
+}
+
+extension Run {
+  /// Runs `exe` with `args` and hands each line of its output (stdout and
+  /// stderr together) to `onLine` as it is printed: for the long scripts.
+  /// Returns the exit status (-1 when it could not start); cancelling the
+  /// task stops it.
+  static func stream(_ exe: String, _ args: [String], cwd: String? = nil, env: [String: String] = [:],
+                     onLine: @escaping @Sendable (String) -> Void) async -> Int32 {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: exe)
+    p.arguments = args
+    if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
+    var e = ProcessInfo.processInfo.environment
+    for (k, v) in env { e[k] = v }
+    p.environment = e
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = pipe
+    let buffer = LineBuffer(onLine)
+    pipe.fileHandleForReading.readabilityHandler = { h in
+      let d = h.availableData
+      if d.isEmpty { h.readabilityHandler = nil } else { buffer.add(d) }
+    }
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { (cont: CheckedContinuation<Int32, Never>) in
+        p.terminationHandler = { proc in
+          pipe.fileHandleForReading.readabilityHandler = nil
+          buffer.add(pipe.fileHandleForReading.readDataToEndOfFile())
+          buffer.flush()
+          cont.resume(returning: proc.terminationStatus)
+        }
+        do {
+          try p.run()
+        } catch {
+          pipe.fileHandleForReading.readabilityHandler = nil
+          p.terminationHandler = nil
+          onLine("cannot start \(exe): \(error.localizedDescription)")
+          cont.resume(returning: -1)
+        }
+      }
+    } onCancel: {
+      if p.isRunning { p.terminate() }
+    }
+  }
+}

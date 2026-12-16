@@ -32,7 +32,8 @@ if [ $# -ge 1 ]; then GTAIV_GAME_DIR=$(cd "$1" && pwd); fi
 [ -f "$GTAIV_GAME_DIR/GTAIV.exe" ] || die "no GTAIV.exe in $GTAIV_GAME_DIR"
 [ "$(shasum -a 256 "$GTAIV_GAME_DIR/GTAIV.exe" | cut -d' ' -f1)" = 3d90e7c516fa450ca002e5031e62c0f66b404590f33e6cc9793b0da4fffbfd0f ] ||
   die "this GTAIV.exe is not the one supported: version 1.0.8.0 as Rockstar signed it"
-printf 'GTAIV_GAME_DIR=%q\n' "$GTAIV_GAME_DIR" > tools/local.env
+. tools/local_env.sh
+set_local GTAIV_GAME_DIR "$GTAIV_GAME_DIR"
 export GTAIV_GAME_DIR
 
 say "Build tools"
@@ -57,8 +58,10 @@ tools/lift.sh
 
 say "The app's icon, from the game's own logo"
 icon=out/icons/AppIcon.icns
+# APP_ICON (tools/local.env, or in the environment): your own picture instead.
+icon_args=(); [ -n "${APP_ICON:-}" ] && icon_args=(--icon "$APP_ICON")
 if ! { python3 -m venv out/venv && out/venv/bin/pip -q install pillow &&
-       out/venv/bin/python -I tools/make_ios_icon.py "$GTAIV_GAME_DIR" out/icons --mac; }; then
+       out/venv/bin/python -I tools/make_ios_icon.py "$GTAIV_GAME_DIR" out/icons --mac ${icon_args[@]+"${icon_args[@]}"}; }; then
   echo "No icon could be made from the game's files: the app has the standard one."
 fi
 

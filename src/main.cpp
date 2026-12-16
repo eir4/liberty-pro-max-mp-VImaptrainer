@@ -295,6 +295,11 @@ int main(int argc, char** argv) {
   game.id = "gtaiv";
   game.guest_dir = "C:\\Program Files\\Rockstar Games\\Grand Theft Auto IV";
   game.exe_name = "GTAIV.exe";
+#ifdef GTAIV_MINIMAP_MODULE
+  // The minimap plugin lifted with the exe (src/minimap.cpp), read from the
+  // game's folder; the radar loads it when the plugin is on.
+  game.lifted_dlls.push_back({"VIMinimap.asi", 0});
+#endif
   // The game needs 1.5 GiB of RAM: with less it never leaves its first
   // loading screen.
   game.total_phys_mb = 4096;
