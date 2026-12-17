@@ -22,6 +22,10 @@ here=${0:A:h:h}
 cd $here
 [[ -f tools/local.env ]] && . tools/local.env
 : ${GTAIV_GAME_DIR:?set GTAIV_GAME_DIR to the folder with GTAIV.exe (for the reference build)}
+[[ -f $GTAIV_GAME_DIR/GTAIV.exe ]] ||
+  { echo "No GTAIV.exe in '$GTAIV_GAME_DIR': give the folder that holds it (no backslashes inside the quotes, no trailing space)." >&2; exit 1; }
+[[ -f vendor/x86recomp/CMakeLists.txt ]] ||
+  { echo "vendor/x86recomp is missing: run ./install.sh with your game folder first, it fetches it." >&2; exit 1; }
 w=${GTAIV_APPLE_BUILD:-$here/out/apple}
 deps=$w/prefix-macos
 kitbuild=$here/out/kit
