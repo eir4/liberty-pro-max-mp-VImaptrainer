@@ -71,7 +71,9 @@ void LoadPlugin(Ctx& c) {
   }
   static const char kName[] = "VIMinimap.asi";
   for (size_t i = 0; i < sizeof kName; i++) Wr8(name + gaddr(i), uint8_t(kName[i]));
+  WarnF("minimap: loading VIMinimap.asi\n");
   if (!CallGuest(c, load, {name})) WarnF("minimap: VIMinimap.asi did not load\n");
+  else WarnF("minimap: VIMinimap.asi loaded; waiting for its hook\n");
 }
 
 #endif  // GTAIV_MINIMAP_MODULE
@@ -94,13 +96,17 @@ void f_100258A0(Ctx& c) {
   }
   if (original) Wr32(original, kRadar);  // the "trampoline": the radar itself
   g_detour.store(detour);
+  WarnF("minimap: the plugin hooked the radar (detour %08X)\n", unsigned(detour));
   ReturnStd(c, kMhOk, 3);
 }
 
 // MH_STATUS MH_EnableHook(void* target); NULL (MH_ALL_HOOKS) or the radar.
 void f_10025AC0(Ctx& c) {
   const gaddr target = StackArg(c, 0);
-  if ((target == 0 || target == kRadar) && g_detour.load()) g_enabled.store(true);
+  if ((target == 0 || target == kRadar) && g_detour.load()) {
+    g_enabled.store(true);
+    WarnF("minimap: the plugin's hook is on\n");
+  }
   ReturnStd(c, kMhOk, 1);
 }
 

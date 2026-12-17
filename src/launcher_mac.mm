@@ -471,7 +471,7 @@ static NSString* AchievementGameTitle(gtaiv::achievements::Game game) {
 @implementation GtaivLauncher
 
 // The window's width; notes wrap within the grid's second column.
-constexpr CGFloat kWindowWidth = 760, kNoteWidth = 520;
+constexpr CGFloat kWindowWidth = 940, kNoteWidth = 520, kColumnNoteWidth = 280;
 
 - (NSTextField*)label:(NSString*)text {
   NSTextField* t = [NSTextField labelWithString:text];
@@ -565,8 +565,19 @@ constexpr CGFloat kWindowWidth = 760, kNoteWidth = 520;
   self.denoiseNote = [NSTextField labelWithString:@"Ray tracing uses the GPU's denoiser in its place."];
   self.denoiseNote.textColor = NSColor.secondaryLabelColor;
   self.denoiseNote.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-  NSGridView* grid = [NSGridView gridViewWithViews:@[
-    @[ [self label:@"Game folder:"], folderRow ],
+  // General: the game folder on top, then two columns (the picture and the
+  // options on the left, the rest on the right) so the window stays short
+  // enough for a small screen's Dock not to cover Play.
+  NSGridView* (^makeGrid)(NSArray*) = ^NSGridView*(NSArray* rows) {
+    NSGridView* g = [NSGridView gridViewWithViews:rows];
+    g.rowSpacing = 10;
+    g.columnSpacing = 10;
+    [g columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+    g.rowAlignment = NSGridRowAlignmentFirstBaseline;
+    return g;
+  };
+  NSGridView* folderGrid = makeGrid(@[ @[ [self label:@"Game folder:"], folderRow ] ]);
+  NSGridView* grid = makeGrid(@[
     @[ [self label:@"Display:"], self.display ],
     @[ NSGridCell.emptyContentView, self.overNotch ],
     @[ [self label:@"Vertical sync:"], self.vsync ],
@@ -578,6 +589,8 @@ constexpr CGFloat kWindowWidth = 760, kNoteWidth = 520;
     @[ [self label:@"Sharpening:"], self.sharpening ],
     @[ [self label:@"Console gamma:"], self.consoleGamma ],
     @[ [self label:@"Colour:"], self.colourFilter ],
+  ]);
+  NSGridView* rightGrid = makeGrid(@[
     @[ NSGridCell.emptyContentView, self.hud ],
     @[ [self label:@"Start:"], self.skipIntro ],
     @[ NSGridCell.emptyContentView, self.continueSave ],
@@ -586,14 +599,20 @@ constexpr CGFloat kWindowWidth = 760, kNoteWidth = 520;
     @[ NSGridCell.emptyContentView, modsFolder ],
     @[ NSGridCell.emptyContentView, self.modsNote ],
     @[ [self label:@"Saves:"], savesFolder ],
-  ]];
-  grid.rowSpacing = 10;
+  ]);
   BOOL notch = NO;
   for (NSScreen* s in NSScreen.screens) notch = notch || s.safeAreaInsets.top > 0;
   [grid cellForView:self.overNotch].row.hidden = !notch;
-  grid.columnSpacing = 10;
-  [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-  grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
+  aaNote.preferredMaxLayoutWidth = kColumnNoteWidth;
+  self.modsNote.preferredMaxLayoutWidth = kColumnNoteWidth;
+  NSStackView* columns = [NSStackView stackViewWithViews:@[ grid, rightGrid ]];
+  columns.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  columns.alignment = NSLayoutAttributeTop;
+  columns.spacing = 28;
+  NSStackView* general = [NSStackView stackViewWithViews:@[ folderGrid, columns ]];
+  general.orientation = NSUserInterfaceLayoutOrientationVertical;
+  general.alignment = NSLayoutAttributeLeading;
+  general.spacing = 16;
 
   // Advanced: the port's improvements, each on its own.
   self.shadows = [self popup:@[ @"As in the game", @"High (twice the resolution)" ]
@@ -624,7 +643,7 @@ constexpr CGFloat kWindowWidth = 760, kNoteWidth = 520;
   // Under the episodes' option, only for a game folder with an episode's
   // folder the game will not take (showFolder).
   self.episodesNote = [NSTextField wrappingLabelWithString:@""];
-  for (NSTextField* n : @[ aaNote, self.modsNote, meleeNote, self.episodesNote, rayNote ]) n.preferredMaxLayoutWidth = kNoteWidth;
+  for (NSTextField* n : @[ meleeNote, self.episodesNote, rayNote ]) n.preferredMaxLayoutWidth = kNoteWidth;
   for (NSTextField* n : @[ shadowNote, reflNote, rayNote, fovNote, loadNote, meleeNote, self.episodesNote ]) {
     n.textColor = NSColor.secondaryLabelColor;
     n.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
@@ -735,7 +754,7 @@ constexpr CGFloat kWindowWidth = 760, kNoteWidth = 520;
 
   self.tabs = [NSTabView new];
   self.tabs.delegate = self;
-  for (NSArray* tab in @[ @[ @"General", grid ], @[ @"Extras", extras ], @[ @"Achievements", self.achievementsTab.view ],
+  for (NSArray* tab in @[ @[ @"General", general ], @[ @"Extras", extras ], @[ @"Achievements", self.achievementsTab.view ],
                           @[ @"Network", network ], @[ @"Advanced", advScroll ] ]) {
     NSTabViewItem* item = [[NSTabViewItem alloc] initWithIdentifier:tab[0]];
     item.label = tab[0];
