@@ -13,19 +13,38 @@ The length of a table comes from the bounds check in front of the jump
 point into code.
 """
 import argparse, struct, sys
-import pefile
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("file")
     ap.add_argument("--out")
     a = ap.parse_args()
-    pe = pefile.PE(a.file, fast_load=True)
-    base = pe.OPTIONAL_HEADER.ImageBase
-    img = pe.get_memory_mapped_image()
+    raw = open(a.file, "rb").read()
+    if raw[:2] != b"MZ":
+        sys.exit("not a PE file: " + a.file)
+    pe_off = struct.unpack_from("<I", raw, 0x3C)[0]
+    if raw[pe_off:pe_off + 4] != b"PE\0\0":
+        sys.exit("not a PE file: " + a.file)
+    nsec, = struct.unpack_from("<H", raw, pe_off + 6)
+    opt_size, = struct.unpack_from("<H", raw, pe_off + 20)
+    opt = pe_off + 24
+    if struct.unpack_from("<H", raw, opt)[0] != 0x10B:
+        sys.exit("only 32-bit PE files")
+    base, = struct.unpack_from("<I", raw, opt + 28)
+    size_of_image, = struct.unpack_from("<I", raw, opt + 56)
+    # The image as mapped: each section at its virtual address.
+    img = bytearray(size_of_image)
+    code = []
+    for k in range(nsec):
+        o = opt + opt_size + 40 * k
+        vsize, va, rsize, rptr = struct.unpack_from("<IIII", raw, o + 8)
+        flags, = struct.unpack_from("<I", raw, o + 36)
+        n = min(rsize, vsize) if vsize else rsize
+        img[va:va + n] = raw[rptr:rptr + n]
+        if flags & 0x20000000:
+            code.append((va, va + max(vsize, rsize)))
+    img = bytes(img)
     size = len(img)
-    code = [(s.VirtualAddress, s.VirtualAddress + max(s.Misc_VirtualSize, s.SizeOfRawData))
-            for s in pe.sections if s.Characteristics & 0x20000000]
 
     def is_code(va):
         r = va - base
