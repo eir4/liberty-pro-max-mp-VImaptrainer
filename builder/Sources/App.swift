@@ -13,7 +13,7 @@ enum Main {
     setvbuf(stdout, nil, _IOLBF, 0)  // the windowless modes' log, line by line
     if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {  // the window as a PNG (layout checks)
       Task { @MainActor in
-        let r = ImageRenderer(content: ContentView().environmentObject(Engine()).environmentObject(IOSEngine()).frame(width: 620)
+        let r = ImageRenderer(content: ContentView().environmentObject(Engine()).environmentObject(IOSEngine()).environmentObject(TerminalEngine()).frame(width: 620)
           .background(Color(nsColor: .windowBackgroundColor)))
         r.scale = 2
         if let img = r.nsImage, let tiff = img.tiffRepresentation,
@@ -57,12 +57,14 @@ enum Main {
 struct BuilderApp: App {
   @StateObject private var engine = Engine()
   @StateObject private var ios = IOSEngine()
+  @StateObject private var terminal = TerminalEngine()
 
   var body: some Scene {
     Window("Liberty Pro Max Builder", id: "main") {
       ContentView()
         .environmentObject(engine)
         .environmentObject(ios)
+        .environmentObject(terminal)
         .frame(width: 620)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -73,6 +75,7 @@ struct BuilderApp: App {
 struct ContentView: View {
   @EnvironmentObject var engine: Engine
   @EnvironmentObject var ios: IOSEngine
+  @EnvironmentObject var terminal: TerminalEngine
   @State private var showLog = false
 
   var body: some View {
@@ -139,6 +142,9 @@ struct ContentView: View {
 
       Divider()
       iosSection
+
+      Divider()
+      terminalSection
     }
     .padding(26)
   }
@@ -180,6 +186,65 @@ struct ContentView: View {
           Text("Separate GTA IV and Episodes").tag(true)
           Text("Share GTA IV and Episodes playlists").tag(false)
         }
+      }
+    }
+  }
+
+  /// The commands to copy or run, and a place to see what they print.
+  @ViewBuilder private var terminalSection: some View {
+    Card(number: 8, title: "Terminal", state: .none) {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Copy a command into Terminal.app, or press Run to see it here. Fill in the two fields and they go into the commands.")
+          .font(.callout).foregroundStyle(.secondary)
+        TextField("Your GTA IV folder (…/Grand Theft Auto IV)", text: $terminal.game).textFieldStyle(.roundedBorder)
+        TextField("Apple developer team ID (only for iPad / iPhone)", text: $terminal.team).textFieldStyle(.roundedBorder)
+        ForEach(terminal.presets) { preset in
+          VStack(alignment: .leading, spacing: 3) {
+            HStack {
+              Text(preset.title).font(.subheadline.weight(.semibold))
+              Spacer()
+              Button("Copy") { terminal.copy(preset.command) }
+              Button("Run here") { terminal.run(preset.command) }.disabled(terminal.running)
+              Button("In Terminal.app") { terminal.openInTerminal(preset.command) }
+            }
+            Text(preset.command)
+              .font(.system(size: 11, design: .monospaced))
+              .textSelection(.enabled)
+              .padding(6)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+          }
+        }
+        Text("Any other command").font(.subheadline.weight(.semibold))
+        HStack {
+          TextField("Paste a command", text: $terminal.command)
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12, design: .monospaced))
+            .onSubmit { terminal.run(terminal.command) }
+          Button("Run") { terminal.run(terminal.command) }.disabled(terminal.running)
+        }
+        HStack {
+          if terminal.running { ProgressView().controlSize(.small) }
+          Spacer()
+          if terminal.running { Button("Stop") { terminal.stop() } }
+          Button("Clear") { terminal.clear() }.disabled(terminal.output.isEmpty)
+        }
+        ScrollViewReader { proxy in
+          ScrollView {
+            Text(terminal.output.suffix(400).joined(separator: "\n"))
+              .font(.system(size: 11, design: .monospaced))
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .textSelection(.enabled)
+            Color.clear.frame(height: 1).id("end")
+          }
+          .frame(height: 200)
+          .padding(6)
+          .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+          .foregroundStyle(.white)
+          .onChange(of: terminal.output.count) { _, _ in proxy.scrollTo("end") }
+        }
+        Text("A command that asks a question (a password, a sign-in) cannot be answered here: use In Terminal.app.")
+          .font(.caption).foregroundStyle(.secondary)
       }
     }
   }

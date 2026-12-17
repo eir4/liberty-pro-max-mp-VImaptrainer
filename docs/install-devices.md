@@ -96,3 +96,8 @@ icon card, mods card and the iPad / iPhone card (the source folder, your team
 ID, the connected device, Build). Its Mac build does not include the minimap
 plugin yet; tick **Also rebuild the Mac app with the same mods** in the iPad /
 iPhone card to build the Mac app with it.
+
+The Builder also has a **Terminal** card at the bottom: the commands above
+(first-time install for the Mac or Mac and iPad/iPhone, rebuilds, the log)
+with your game folder and team ID filled in, each with Copy, Run here (output
+in the card) and In Terminal.app (for anything that asks a question).
