@@ -31,7 +31,9 @@ if [ -f "$asi" ]; then
   mkdir -p "$msym"
   python3 -I "$pe_symbols" "$asi" --out "$msym" > /dev/null
   printf 'entry\tmin\tmax\tchunks\tthunk\tnoreturn\tcallconv\tname\n' > "$msym/functions.tsv"
-  printf 'jmp\ttargets\n' > "$msym/jumptables.tsv"
+  # The module has no symbols, so its switch tables (and the C runtime's
+  # memcpy tail) come from the file itself.
+  python3 -I "$here/tools/pe_jumptables.py" "$asi" --out "$msym/jumptables.tsv"
   : > "$msym/lifter.manifest"
   module_args=(--module VIMinimap.asi --symbols "$msym" --manifest "$here/manifest/viminimap.manifest")
   echo "lift.sh: lifting VIMinimap.asi too"
