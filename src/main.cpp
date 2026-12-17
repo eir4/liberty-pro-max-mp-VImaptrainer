@@ -131,6 +131,10 @@ bool GuestFileExists(const std::string& path) {
 }
 
 std::string ReadRedirect(const std::string& guest_path) {
+  // The redirects look at the running game's variables. Before its image is
+  // mapped (the runtime reading a lifted module's file, VIMinimap.asi) there
+  // is nothing to read and nothing to redirect.
+  if (!recomp::g_proc || !recomp::g_proc->mem.IsCommitted(0x0112D788)) return {};
   std::string r = ReadOverride(guest_path);
   if (!r.empty()) return r;
   r = language::TitleArtworkRedirect(guest_path, recomp::Game().guest_dir, GuestFileExists, ReadOverride);
