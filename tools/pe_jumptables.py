@@ -83,6 +83,9 @@ def main():
                         if t is None or not is_code(t):
                             break
                         targets.append(t)
+                    # One entry per distinct target: the lifter writes a case
+                    # for each, and a repeated value is a compile error.
+                    targets = list(dict.fromkeys(targets))
                     if targets:
                         rows[jmp_va] = targets
                 i += 7
