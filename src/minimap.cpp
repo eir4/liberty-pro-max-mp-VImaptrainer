@@ -25,8 +25,13 @@
 #include "option.h"
 #include "runtime/hle/hle.h"
 #include "runtime/lifted.h"
+#include <cstdio>
+
 #include "runtime/log.h"
 #include "runtime/runtime.h"
+
+// A log line that is on disk at once: a crash right after it must not lose it.
+#define MM_LOG(...) do { ::recomp::WarnF(__VA_ARGS__); std::fflush(stderr); } while (0)
 
 namespace recomp::gen {
 
@@ -66,14 +71,14 @@ void LoadPlugin(Ctx& c) {
   const gaddr load = hle::ThunkFor("kernel32.dll", "LoadLibraryA");
   const gaddr name = gaddr(CallGuest(c, alloc, {0, 0x1000, 0x3000, 4}));
   if (!name) {
-    WarnF("minimap: no memory for the plugin's name\n");
+    MM_LOG("minimap: no memory for the plugin's name\n");
     return;
   }
   static const char kName[] = "VIMinimap.asi";
   for (size_t i = 0; i < sizeof kName; i++) Wr8(name + gaddr(i), uint8_t(kName[i]));
-  WarnF("minimap: loading VIMinimap.asi\n");
-  if (!CallGuest(c, load, {name})) WarnF("minimap: VIMinimap.asi did not load\n");
-  else WarnF("minimap: VIMinimap.asi loaded; waiting for its hook\n");
+  MM_LOG("minimap: loading VIMinimap.asi\n");
+  if (!CallGuest(c, load, {name})) MM_LOG("minimap: VIMinimap.asi did not load\n");
+  else MM_LOG("minimap: VIMinimap.asi loaded; waiting for its hook\n");
 }
 
 #endif  // GTAIV_MINIMAP_MODULE
@@ -89,14 +94,14 @@ void f_10025AE0(Ctx& c) { ReturnStd(c, kMhOk, 0); }
 void f_100258A0(Ctx& c) {
   const gaddr target = StackArg(c, 0), detour = StackArg(c, 1), original = StackArg(c, 2);
   if (target != kRadar) {
-    WarnF("minimap: the plugin hooks %08X, only the radar (%08X) is supported\n",
+    MM_LOG("minimap: the plugin hooks %08X, only the radar (%08X) is supported\n",
           unsigned(target), unsigned(kRadar));
     ReturnStd(c, kMhUnsupported, 3);
     return;
   }
   if (original) Wr32(original, kRadar);  // the "trampoline": the radar itself
   g_detour.store(detour);
-  WarnF("minimap: the plugin hooked the radar (detour %08X)\n", unsigned(detour));
+  MM_LOG("minimap: the plugin hooked the radar (detour %08X)\n", unsigned(detour));
   ReturnStd(c, kMhOk, 3);
 }
 
@@ -105,7 +110,7 @@ void f_10025AC0(Ctx& c) {
   const gaddr target = StackArg(c, 0);
   if ((target == 0 || target == kRadar) && g_detour.load()) {
     g_enabled.store(true);
-    WarnF("minimap: the plugin's hook is on\n");
+    MM_LOG("minimap: the plugin's hook is on\n");
   }
   ReturnStd(c, kMhOk, 1);
 }
@@ -115,6 +120,8 @@ void f_10025AC0(Ctx& c) {
 // The radar draw, void __cdecl(void).
 void f_00D498A0(Ctx& c) {
 #ifdef GTAIV_MINIMAP_MODULE
+  static std::atomic<bool> first_draw{false};
+  if (!first_draw.exchange(true)) MM_LOG("minimap: the radar is drawn for the first time\n");
   if (OptionOn("GTAIV_MINIMAP", true)) {
     if (!t_in_detour) {
       if (g_enabled.load()) {

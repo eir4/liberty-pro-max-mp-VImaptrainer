@@ -8,6 +8,8 @@
 // Nothing is background (efficiency cores only) and nothing is pinned:
 // Apple silicon has no affinity, only these classes.
 
+#include "runtime/log.h"
+#include <cstdio>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -67,6 +69,12 @@ constexpr Rule kRules[] = {
 
 bool GtaivThreadQos(recomp::gaddr entry, uint64_t param, ThreadQos* out) {
   uint32_t va = uint32_t(entry), arg = uint32_t(param);
+  // A thread that starts inside a lifted plugin (VIMinimap.asi, mapped from
+  // 0x10000000): worth a line in the log, with the start address and argument.
+  if (va >= 0x10000000u) {
+    recomp::WarnF("minimap: a guest thread starts at %08X (param %08X)\n", va, arg);
+    std::fflush(stderr);
+  }
   if (va == kThreadStartWrapper && arg) {
     va = recomp::Rd32(arg);
     arg = recomp::Rd32(arg + 4);
