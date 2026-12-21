@@ -115,6 +115,36 @@ void f_10025AC0(Ctx& c) {
   ReturnStd(c, kMhOk, 1);
 }
 
+// Diagnostics (manifest/viminimap.manifest): the C runtime's thread start,
+// instruction by instruction, with the registers logged first.
+void hook_10036858(Ctx& c) {  // mov edi, [ebp+8]
+  MM_LOG("minimap: thread start: ebp %08X esp %08X eax %08X edi %08X\n", unsigned(c.ebp),
+         unsigned(c.esp), unsigned(c.eax), unsigned(c.edi));
+  c.edi = Rd32(c.ebp + 8);
+  MM_LOG("minimap: thread start: the parameter is %08X\n", unsigned(c.edi));
+}
+void hook_10036871(Ctx& c) {  // mov [eax+0x360], edi
+  MM_LOG("minimap: thread start: thread data at %08X, param %08X, esp %08X\n", unsigned(c.eax),
+         unsigned(c.edi), unsigned(c.esp));
+  Wr32(c.eax + 0x360, c.edi);
+}
+void hook_1003688E(Ctx& c) {  // mov [edi+0x10], al
+  MM_LOG("minimap: thread start: storing at %08X\n", unsigned(c.edi + 0x10));
+  Wr8(c.edi + 0x10, uint8_t(c.eax));
+}
+void hook_10036895(Ctx& c) {  // mov esi, [edi]
+  MM_LOG("minimap: thread start: routine from [%08X], ebp %08X esp %08X\n", unsigned(c.edi),
+         unsigned(c.ebp), unsigned(c.esp));
+  c.esi = Rd32(c.edi);
+}
+void hook_10036897(Ctx& c) {  // push [edi+4]
+  MM_LOG("minimap: thread start: routine %08X, its argument from [%08X]\n", unsigned(c.esi),
+         unsigned(c.edi + 4));
+  const uint32_t v = Rd32(c.edi + 4);
+  c.esp -= 4;
+  Wr32(c.esp, v);
+}
+
 #endif  // GTAIV_MINIMAP_MODULE
 
 // The radar draw, void __cdecl(void).

@@ -6,3 +6,11 @@
 replace 10025AE0 MH_Initialize
 replace 100258A0 MH_CreateHook
 replace 10025AC0 MH_EnableHook
+
+# Diagnostics: the C runtime's thread start (10036858..) re-done by hand, with
+# the registers logged, to find the access that faults at guest address 8.
+hook 10036858 1003685B   # mov edi, [ebp+8]
+hook 1003688E 10036891   # mov [edi+0x10], al
+hook 10036871 10036877   # mov [eax+0x360], edi
+hook 10036895 10036897   # mov esi, [edi]
+hook 10036897 1003689A   # push [edi+4]
