@@ -45,6 +45,15 @@ if [ -n "$icon" ]; then
   export APP_ICON
 fi
 
+# The runtime library: the commit named in X86RECOMP (install.sh does this too,
+# but a rebuild after a pull must not keep an older checkout).
+pin=$(cut -d' ' -f2 X86RECOMP)
+if [ -d vendor/x86recomp/.git ] && [ "$(git -C vendor/x86recomp rev-parse HEAD)" != "$pin" ]; then
+  say "x86recomp -> ${pin:0:7}"
+  git -C vendor/x86recomp fetch --quiet origin liberty || die "could not fetch x86recomp"
+  git -C vendor/x86recomp checkout --quiet "$pin" || die "x86recomp has no commit $pin"
+fi
+
 # The translated code: again when what it is made from changed.
 stamp_now=$( { cat manifest/*.manifest manifest/native.list tools/lift.sh X86RECOMP;
                [ -f "$GTAIV_GAME_DIR/VIMinimap.asi" ] && cat "$GTAIV_GAME_DIR/VIMinimap.asi";
