@@ -30,6 +30,12 @@ enable_testing()
 set(RECOMP_LTO ON CACHE BOOL "ThinLTO of lifted code")
 set(RECOMP_SSE_HOST ON CACHE BOOL "Host SSE arithmetic in lifted code")
 add_subdirectory("${X86RECOMP_DIR}" x86recomp)
+# Which x86recomp commit the app was built from (shown in the log).
+execute_process(COMMAND git -C "${X86RECOMP_DIR}" rev-parse --short HEAD
+                OUTPUT_VARIABLE X86RECOMP_REV OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT X86RECOMP_REV)
+  set(X86RECOMP_REV "unknown")
+endif()
 
 # The game: runtime + HLE + lifted code (generated/, produced by
 # recomp_lift from the user's own install; see README.md).
@@ -53,6 +59,7 @@ if(TARGET gtaiv_lifted)
     src/camera_controls.cpp src/shadows_lights.cpp src/render_misc.cpp src/gameplay_misc.cpp src/stability.cpp src/vehicles_misc.cpp
     src/camera_controls2.cpp src/tree_shadows.cpp src/render_misc2.cpp src/ff_timecycext.cpp src/gameplay_misc2.cpp src/stability2.cpp
     $<TARGET_OBJECTS:gtaiv_lifted>)
+  target_compile_definitions(gtaiv PRIVATE GTAIV_X86RECOMP_REV="${X86RECOMP_REV}")
   if(RECOMP_LTO)
     # (The lifted code's -mcpu travels in its bitcode.)
     target_link_options(gtaiv PRIVATE -flto=thin "LINKER:-cache_path_lto,${CMAKE_BINARY_DIR}/lto-cache")

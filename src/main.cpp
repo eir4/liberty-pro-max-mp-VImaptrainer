@@ -285,6 +285,9 @@ int main(int argc, char** argv) {
   // Quoted as the game's CRT splits a Windows command line, so each one
   // stays one argument.
   const std::string command_line = gtaiv::JoinArgs(game_args);
+#ifdef GTAIV_X86RECOMP_REV
+  std::fprintf(stderr, "gtaiv: runtime x86recomp %s\n", GTAIV_X86RECOMP_REV);
+#endif
   if (!command_line.empty()) std::fprintf(stderr, "gtaiv: the game's arguments: %s\n", command_line.c_str());
   if (const char* t = std::getenv("GTAIV_TRACE")) recomp::g_trace = *t && *t != '0';
 
