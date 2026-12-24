@@ -20,6 +20,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
+#include <initializer_list>
+#include <unordered_map>
 
 #include "hook_util.h"
 #include "option.h"
@@ -29,6 +32,7 @@
 
 #include "runtime/log.h"
 #include "runtime/runtime.h"
+#include "script_natives.h"
 
 // A log line that is on disk at once: a crash right after it must not lose it.
 #define MM_LOG(...) do { ::recomp::WarnF(__VA_ARGS__); std::fflush(stderr); } while (0)
@@ -81,6 +85,104 @@ void LoadPlugin(Ctx& c) {
   else MM_LOG("minimap: VIMinimap.asi loaded; waiting for its hook\n");
 }
 
+
+// What VIMinimap.cs feeds the plugin each frame (struct MMFrame there, Pack 4).
+struct MMFrame {
+  float x, y, z, cam_heading, ped_heading, speed, air;
+  int32_t flags;
+  float hour, health, armour, stamina, tx, ty, tz;
+  int32_t target_kind, bars;
+  float zoom_mul, r0, r1, r2, r3, r4, r5;
+};
+static_assert(sizeof(MMFrame) == 96, "MMFrame is what the plugin reads");
+
+enum : uint32_t {  // the game's script commands (hashes as in bench.cpp / pad_feedback.cpp)
+  N_GET_PLAYER_ID = 0x62E319C6,
+  N_CONVERT_INT_TO_PLAYERINDEX = 0x5996315E,
+  N_GET_PLAYER_CHAR = 0x511454A9,
+  N_GET_CHAR_COORDINATES = 0x2B5C06E6,
+  N_GET_CHAR_HEADING = 0x057A3AC7,
+  N_IS_CHAR_IN_ANY_CAR = 0x71184DA3,
+  N_GET_CAR_CHAR_IS_USING = 0x1B067237,
+  N_GET_CAR_SPEED = 0x16DD2D00,
+  N_GET_TIME_OF_DAY = 0x384B3876,
+};
+
+float AsFloat(uint32_t u) {
+  float f;
+  std::memcpy(&f, &u, 4);
+  return f;
+}
+
+// One script command by hash (the handler is looked up once).
+uint32_t Cmd(Ctx& c, uint32_t base, uint32_t hash, std::initializer_list<uint32_t> args) {
+  static std::unordered_map<uint32_t, gaddr> handlers;
+  auto it = handlers.find(hash);
+  if (it == handlers.end()) it = handlers.emplace(hash, natives::Find(c, hash)).first;
+  return it->second ? natives::Call(c, base, it->second, args) : 0;
+}
+
+std::atomic<gaddr> g_mm_frame{0};
+
+// Fills the plugin's frame from the game and calls MM_Frame, as the script
+// does on a tick. Only what the game's own commands give for sure: the
+// player's place and heading, in a car or not, speed, the clock. (The
+// camera's heading, health bars, blips, the route and the wanted tint are
+// not fed yet.)
+void FeedPlugin(Ctx& c) {
+  if (!g_mm_frame.load()) {
+    const gaddr f = BindImport("VIMinimap.asi", "MM_Frame");
+    if (!f) return;
+    g_mm_frame.store(f);
+    MM_LOG("minimap: MM_Frame is at %08X\n", unsigned(f));
+  }
+  hook::KeepRegs keep(c);
+  const uint32_t esp0 = c.esp;
+  c.esp -= natives::kSize + sizeof(MMFrame) + 0x20;
+  const uint32_t base = uint32_t(c.esp) & ~0xFu;
+  c.esp = base;
+  const uint32_t frame = base + natives::kSize;
+  std::memset(GPtr(frame), 0, sizeof(MMFrame));
+  MMFrame f{};
+  f.r0 = -1.f;
+  f.zoom_mul = 1.f;
+  f.stamina = -1.f;
+  f.bars = 0;
+  const uint32_t out = base + natives::kOut;
+  if (CallGuest(c, natives::kFindPlayerPed, {}) != 0) {
+    const uint32_t player = Cmd(c, base, N_CONVERT_INT_TO_PLAYERINDEX, {Cmd(c, base, N_GET_PLAYER_ID, {})});
+    Cmd(c, base, N_GET_PLAYER_CHAR, {player, out});
+    const uint32_t ped = Rd32(out);
+    if (ped != 0) {
+      Cmd(c, base, N_GET_CHAR_COORDINATES, {ped, out, out + 4, out + 8});
+      f.x = AsFloat(Rd32(out));
+      f.y = AsFloat(Rd32(out + 4));
+      f.z = AsFloat(Rd32(out + 8));
+      Cmd(c, base, N_GET_CHAR_HEADING, {ped, out});
+      f.ped_heading = AsFloat(Rd32(out));
+      f.cam_heading = f.ped_heading;
+      const bool in_car = (Cmd(c, base, N_IS_CHAR_IN_ANY_CAR, {ped}) & 0xFF) != 0;
+      f.flags = 1 | 128 | (in_car ? 2 : 0);
+      if (in_car) {
+        Cmd(c, base, N_GET_CAR_CHAR_IS_USING, {ped, out});
+        const uint32_t car = Rd32(out);
+        if (car != 0) {
+          Cmd(c, base, N_GET_CAR_SPEED, {car, out});
+          f.speed = AsFloat(Rd32(out));
+        }
+      }
+      Cmd(c, base, N_GET_TIME_OF_DAY, {out, out + 4});
+      f.hour = float(int32_t(Rd32(out))) + float(int32_t(Rd32(out + 4))) / 60.f;
+    }
+  }
+  std::memcpy(GPtr(frame), &f, sizeof f);
+  static std::atomic<bool> first{false};
+  if (!first.exchange(true))
+    MM_LOG("minimap: first frame fed: at %.1f,%.1f,%.1f heading %.0f, flags %d, %.2f h\n", f.x, f.y, f.z, f.ped_heading,
+           f.flags, f.hour);
+  CallGuest(c, g_mm_frame.load(), {frame});
+  c.esp = esp0;
+}
 #endif  // GTAIV_MINIMAP_MODULE
 
 }  // namespace
@@ -162,6 +264,7 @@ void f_00D498A0(Ctx& c) {
         static std::atomic<bool> first_detour{false};
         const bool log_it = !first_detour.exchange(true);
         if (log_it) MM_LOG("minimap: calling the plugin's radar detour %08X\n", uint32_t(g_detour.load()));
+        FeedPlugin(c);
         t_in_detour = true;
         {
           hook::KeepRegs keep(c);
