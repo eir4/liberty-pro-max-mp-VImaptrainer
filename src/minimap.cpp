@@ -152,15 +152,23 @@ void f_00D498A0(Ctx& c) {
 #ifdef GTAIV_MINIMAP_MODULE
   static std::atomic<bool> first_draw{false};
   if (!first_draw.exchange(true)) MM_LOG("minimap: the radar is drawn for the first time\n");
+  static std::atomic<uint32_t> draws{0};
+  const uint32_t nth = ++draws;
+  if (nth == 2 || nth == 100 || nth == 1000 || nth % 20000 == 0)
+    MM_LOG("minimap: radar draw #%u (hook %s, in plugin %s)\n", nth, g_enabled.load() ? "on" : "off", t_in_detour ? "yes" : "no");
   if (OptionOn("GTAIV_MINIMAP", true)) {
     if (!t_in_detour) {
       if (g_enabled.load()) {
+        static std::atomic<bool> first_detour{false};
+        const bool log_it = !first_detour.exchange(true);
+        if (log_it) MM_LOG("minimap: calling the plugin's radar detour %08X\n", uint32_t(g_detour.load()));
         t_in_detour = true;
         {
           hook::KeepRegs keep(c);
           CallGuest(c, g_detour.load(), {});
         }
         t_in_detour = false;
+        if (log_it) MM_LOG("minimap: the plugin's radar detour returned\n");
         c.esp += 4;  // ret (cdecl)
         return;
       }
