@@ -10,7 +10,7 @@
 //   GTAIV_EPISODE_RADIO_OWN: an episode's radio songs play only in that
 //     episode, not in IV or the other episode (on by default).
 //   Always on, IV too: native 2C89A1F9, which the Complete Edition scripts
-//     call, registered and answering 0.
+//     call, registered and answering 1 (GTAIV_MULTIPLAYER_PHONE=0: 0).
 #include <sys/stat.h>
 
 #include <cstring>
@@ -175,12 +175,24 @@ void f_0085A5F0(Ctx& c) {
 // IS_XBOX360_VERSION's, 00B0EA50. 0 is what a game without multiplayer
 // answers. Always on, not only with GTAIV_EPISODES: IV's own Complete
 // Edition scripts ask it too.
+//
+// The answer: 1 (the phone lists Multiplayer, whose LAN play this build
+// carries) with the handler 00B516A0, which calls 00A84970 (mov al, 1; ret)
+// and stores it as the result, built like 00B0EA50 beside it. A phone that
+// never lists Multiplayer, in the Complete Edition's scripts (a game folder
+// with the MP.Restored archives in its update folder), came from the 0 this
+// native used to answer. GTAIV_MULTIPLAYER_PHONE=0 brings the 0 back.
 void f_008AE060(Ctx& c) {
   constexpr uint32_t kMultiplayerNative = 0x2C89A1F9;
   constexpr gaddr kIsXbox360Version = 0x00B0EA50;  // the handler that answers 0
+  constexpr gaddr kAnswersTrue = 0x00B516A0;       // the handler that answers 1
   constexpr gaddr kRegisterNative = 0x00626B40;
+  static const bool multiplayer = OptionOn("GTAIV_MULTIPLAYER_PHONE", true);
   f_008AE060_lifted(c);
-  if (!(CallGuest(c, kRegisterNative, {kMultiplayerNative, kIsXbox360Version}) & 0xFF))
+  WarnF("gtaiv: natives: %08X answers %d (the phone %s Multiplayer)\n", kMultiplayerNative, multiplayer ? 1 : 0,
+        multiplayer ? "lists" : "does not list");
+  if (!(CallGuest(c, kRegisterNative,
+                  {kMultiplayerNative, multiplayer ? kAnswersTrue : kIsXbox360Version}) & 0xFF))
     WarnF("gtaiv: natives: %08X not added (table full: scripts calling it stop with SCRT70; or already there)\n",
           kMultiplayerNative);
 }
