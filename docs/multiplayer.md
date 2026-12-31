@@ -46,11 +46,8 @@ most); empty, it comes from the Mac's name.
 
 ## If the phone has no Multiplayer entry
 
-A game folder with the Complete Edition's scripts (the `MP.Restored` archives
-in its `update` folder) asks the game whether multiplayer is there before the
-phone lists it. This build answers yes. The log has a line,
-`gtaiv: natives: 2C89A1F9 answers 1 (the phone lists Multiplayer)`;
-`GTAIV_MULTIPLAYER_PHONE=0` makes it answer no again.
+Check the launcher's pre-launch options first: one of the Fusion Fix options
+removes the phone's Multiplayer entry. Turn it off and start the game again.
 
 ## If a match does not show
 
