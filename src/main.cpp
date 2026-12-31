@@ -274,6 +274,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   while (game_dir.size() > 1 && game_dir.back() == '/') game_dir.pop_back();
+  setenv("GTAIV_GAME_DIR", game_dir.c_str(), 1);  // the minimap reads the game's colour palette from it
   // Behind a launcher: the defaults, the player's commandline.txt (read
   // here, its bytes as the game would read them), the launcher's own, then
   // anything after "--". Run by hand without --no-launcher, only those

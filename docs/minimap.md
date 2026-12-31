@@ -20,3 +20,19 @@ Not done: the plugin is fed each frame by `VIMinimap.cs` (ScriptHookDotNet),
 which cannot run here. Blips, GPS and wanted tints need a native feeder
 calling the plugin's exports `MM_Frame`, `MM_Blips`, `MM_Want` and `MM_Text`.
 Untested on a Mac: nothing here has run the game.
+
+## What the native feeder sends
+
+Every radar frame the app asks the game, with its own script commands, for the
+player's place, heading, camera heading, speed, vehicle (name, engine health,
+air height for helicopters and planes), the clock, health and armour (the
+bars), and the wanted level (the blue and red tint). Every 0.6 s (0.3 s with
+police about) it scans the game's blips by sprite, in slices; ten times a
+second it sends the blips in view, the police, and the route's target.
+
+`GTAIV_MINIMAP_BARS=0` hides the bars and `GTAIV_MINIMAP_ROUTE=0` the route.
+The log has `minimap: N blips fed`, and `blip seen:` lines for the first
+sprites and colours it finds.
+
+Not fed: the zoom key, the game's GPS route slots, the shop list, and VI HUD's
+fuel level.
