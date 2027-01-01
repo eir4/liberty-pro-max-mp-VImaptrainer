@@ -121,6 +121,15 @@ else
     /usr/libexec/PlistBuddy -c "Delete :$k" $ent 2>/dev/null || true
   done
 fi
+# A capability the profile does not carry (a free Apple ID's has neither
+# extended virtual addressing nor iCloud) must not be claimed: the app
+# would not install.
+for k in com.apple.developer.kernel.extended-virtual-addressing com.apple.developer.kernel.increased-memory-limit; do
+  /usr/libexec/PlistBuddy -c "Print :$k" $prof_ent > /dev/null 2>&1 || {
+    /usr/libexec/PlistBuddy -c "Delete :$k" $ent 2>/dev/null || true
+    echo "note: this profile has no $k (the game may not start without it)" >&2
+  }
+done
 # Every library must be built for this platform: dyld refuses an iOS one
 # on tvOS only at launch, with the app already installed.
 want=${${PLATFORM:-ios}:u}

@@ -6,7 +6,7 @@
 # PLATFORM=tvos makes the Apple TV's, libertypromax-tvos.mobileprovision). App Store Connect's API
 # cannot turn those on, so a stub app with them is built once with Xcode's
 # automatic signing (your Apple ID signed in under Xcode > Settings >
-# Accounts; a paid developer account); its profile is kept as
+# Accounts; a paid developer account, or with FREE_ACCOUNT a free one); its profile is kept as
 # $GTAIV_APPLE_BUILD/profiles/libertypromax.mobileprovision.
 set -euo pipefail
 here=${0:A:h:h}
@@ -36,6 +36,14 @@ targets:
       TARGETED_DEVICE_FAMILY: "$family"
 YML
 cp $here/port/ios/$ent $stub/Stub/Stub.entitlements
+# A free Apple ID (a Personal Team) cannot have iCloud or extended virtual
+# addressing in a profile: the stub asks only for what it can have.
+if [[ -n ${FREE_ACCOUNT:-} ]]; then
+  for k in com.apple.developer.kernel.extended-virtual-addressing com.apple.developer.icloud-container-identifiers \
+           com.apple.developer.icloud-services com.apple.developer.ubiquity-container-identifiers; do
+    /usr/libexec/PlistBuddy -c "Delete :$k" $stub/Stub/Stub.entitlements 2>/dev/null || true
+  done
+fi
 cat > $stub/Stub/StubApp.swift <<'SWIFT'
 import SwiftUI
 @main struct StubApp: App { var body: some Scene { WindowGroup { Text("Liberty Pro Max") } } }

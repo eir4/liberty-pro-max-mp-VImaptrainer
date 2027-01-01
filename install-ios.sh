@@ -1,5 +1,5 @@
 #!/bin/zsh
-# install-ios.sh [--ipad | --iphone | --tv] [--device ID] [--icon FILE] [--no-game] [TEAM_ID [BUNDLE_ID]]
+# install-ios.sh [--ipad | --iphone | --tv] [--device ID] [--icon FILE] [--no-game] [--free] [TEAM_ID [BUNDLE_ID]]
 # Builds Liberty Pro Max for the iPad or iPhone connected by cable (the iPad
 # when both are; --ipad or --iphone says which. --tv: the Apple TV paired
 # with Xcode), installs it and copies the game's files (15 GB) into it. Run
@@ -12,6 +12,10 @@
 #   --icon     your own picture as the app's icon instead of the game's logo
 #              (APP_ICON in tools/local.env)
 #   --no-game  leave the 15 GB alone (mods and the minimap's files still go)
+#   --free     a free Apple ID (a "Personal Team"): no iCloud and no extended
+#              virtual addressing in the profile. Remembered (FREE_ACCOUNT in
+#              tools/local.env); --paid goes back. The profile lasts 7 days,
+#              then the app has to be installed again (the game's files stay).
 # Also leaves out/apple/out/LibertyProMax.ipa (the signed app as an .ipa).
 #   BUNDLE_ID  the app's identifier (default io.github.<team>.libertypromax,
 #              .libertypromax.tv for the Apple TV)
@@ -23,9 +27,10 @@ cd $here
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-tv=0 want= pick= nogame=0 icon=
+tv=0 want= pick= nogame=0 icon= free=
 [[ -f tools/local.env ]] && . tools/local.env
 . tools/local_env.sh
+free=${FREE_ACCOUNT:-}
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --tv) tv=1 ;;
@@ -34,6 +39,8 @@ while [[ ${1:-} == --* ]]; do
     --device) pick=${2:?--device needs an identifier}; shift ;;
     --icon) icon=${2:?--icon needs a picture}; shift ;;
     --no-game) nogame=1 ;;
+    --free) free=1; set_local FREE_ACCOUNT 1 ;;
+    --paid) free=; set_local FREE_ACCOUNT '' ;;
     *) die "unknown option $1" ;;
   esac
   shift
@@ -104,7 +111,7 @@ say "Signing profile"
 # the app would not install: made again then.)
 made=out/apple/profiles/$profile.mobileprovision
 if [[ ! -f $made ]] || { (( ! tv )) && ! security cms -D -i $made 2>/dev/null | grep -q "<string>$device</string>"; }; then
-  PLATFORM=$p tools/ios_profile.sh $team $bundle $device
+  FREE_ACCOUNT=$free PLATFORM=$p tools/ios_profile.sh $team $bundle $device
 fi
 
 say "Icon, from the game's own logo"

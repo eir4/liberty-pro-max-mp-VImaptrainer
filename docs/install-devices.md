@@ -101,3 +101,25 @@ The Builder also has a **Terminal** card at the bottom: the commands above
 (first-time install for the Mac or Mac and iPad/iPhone, rebuilds, the log)
 with your game folder and team ID filled in, each with Copy, Run here (output
 in the card) and In Terminal.app (for anything that asks a question).
+
+## With a free Apple ID (a "Personal Team")
+
+A free account cannot put iCloud or extended virtual addressing in a
+provisioning profile, so the normal build stops with *"Personal development
+teams … do not support the Extended Virtual Addressing and iCloud
+capabilities"*. `--free` builds without them:
+
+```
+./install-ios.sh --iphone --free YOUR_TEAM_ID
+```
+
+- Use the team named after you under Xcode > Settings > Accounts. A team id
+  that is not listed there fails with "No Account for Team".
+- The setting is remembered (`FREE_ACCOUNT` in `tools/local.env`); `--paid`
+  turns it off.
+- No iCloud: the saves stay on the device.
+- Without extended virtual addressing the app may not be able to reserve the
+  game's 4 GB of guest memory. This is untested; if the app closes at launch,
+  a paid developer account is the way.
+- The profile lasts 7 days; run `./rebuild.sh --iphone --no-game` again then
+  (the game's files stay on the device).
