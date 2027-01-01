@@ -104,7 +104,8 @@ echo "$kind $device, app $bundle"
 say "Build tools and the $kind's libraries"
 brew install xcodegen
 python3 -m venv out/venv && out/venv/bin/pip -q install pillow
-[[ -f out/apple/prefix-$p/.ffmpeg-png ]] || PLATFORMS=$p tools/apple_deps.sh
+# (CMake keeps what pkg-config said about FFmpeg in its cache: dropped when FFmpeg is made again.)
+[[ -f out/apple/prefix-$p/.ffmpeg-png ]] || { PLATFORMS=$p tools/apple_deps.sh && rm -f out/apple/build-$p/CMakeCache.txt; }
 
 say "Signing profile"
 # (A profile made before this device was registered does not list it, and

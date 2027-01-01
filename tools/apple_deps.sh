@@ -79,8 +79,9 @@ for p in $platforms; do
   # "-framework X" as -Wl,-framework,X: CMake's de-duplication of a library
   # list drops repeated "-framework" words and leaves the bare names.
   sed -i '' -E 's/-framework ([A-Za-z]+)/-Wl,-framework,\1/g' $prefix/lib/pkgconfig/*.pc
-  # The PNG decoder needs zlib (the system's): linked with libavcodec.
-  sed -i '' -E 's/^Libs: /Libs: -lz /' $prefix/lib/pkgconfig/libavcodec.pc
+  # The PNG decoder and the tag reader need zlib (the system's): linked with
+  # the libraries that use it.
+  sed -i '' -E 's/^Libs: /Libs: -lz /' $prefix/lib/pkgconfig/libavcodec.pc $prefix/lib/pkgconfig/libavformat.pc
   touch $prefix/.ffmpeg-png  # (install-ios.sh: an older build without PNG is made again)
   echo "== $p: done -> $prefix"
 done
