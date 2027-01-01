@@ -204,6 +204,9 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0");
 #else
     const std::string docs = std::string(home) + "/Documents";
+    // The app's Info.plist lets an iPhone's launcher be upright; the game
+    // itself stays sideways.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     // (GTAIV_LOG_CONSOLE=1: stderr stays the console, for devicectl --console.)
     const char* console = std::getenv("GTAIV_LOG_CONSOLE");

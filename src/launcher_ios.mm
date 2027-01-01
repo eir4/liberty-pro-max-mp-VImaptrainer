@@ -25,7 +25,8 @@ namespace {
 // The game's resolution (its -width/-height) and frame limit.
 NSString* const kIosResolutionKey = @"IosResolution";  // index into Resolutions()
 // 0: 60 (the display's own pace where it shows no more), 1: 40, 2: 30,
-// 3: off (no limiter; the display still paces).
+// 3: 25, 4: 24, 5: off (no limiter; the display still paces). (Before 25 and
+// 24 were added, 3 was off: IosFrameLimitList below moves that one.)
 NSString* const kIosFrameLimitKey = @"IosFrameLimit";
 struct Resolution {
   int w, h;
@@ -68,7 +69,9 @@ int FrameLimit(NSInteger choice) {
   switch (choice) {
     case 1: return 40;
     case 2: return 30;
-    case 3: return 0;
+    case 3: return 25;
+    case 4: return 24;
+    case 5: return 0;
     default: return UIScreen.mainScreen.maximumFramesPerSecond > 60 ? 60 : 0;
   }
 }
@@ -130,6 +133,12 @@ typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixe
 - (instancetype)init {
   if ((self = [super init])) _d = NSUserDefaults.standardUserDefaults;
   return self;
+}
+
+// An iPhone's launcher is upright (a list reads better that way); the game is
+// sideways (RunIosLauncher turns the screen when Play is pressed).
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+  return IsPhone() ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
 }
 
 - (void)viewDidLoad {
@@ -243,7 +252,7 @@ static NSArray* GraphicsRows() {
     @[ @"Anti-aliasing", kAntiAliasingKey, @[ @"Off", @"SMAA", @"TAA" ] ],
     @[ @"Sharpening", kTaaSharpeningKey, @[ @"Off", @"Low", @"Medium", @"High" ] ],
     @[ @"Console gamma", kConsoleGammaKey, @[ @"Off", @"Xbox 360", @"PS3" ] ],
-    @[ @"Frame limit", kIosFrameLimitKey, @[ @"60", @"40", @"30", @"Off" ] ],
+    @[ @"Frame limit", kIosFrameLimitKey, @[ @"60", @"40", @"30", @"25", @"24", @"Off" ] ],
     @[ @"Shadows", kShadowsKey, @[ @"Game's", @"High" ] ],
     @[ @"Reflections", kReflectionsKey, @[ @"Game's", @"High" ] ],
     @[ @"Field of view", kFovKey, @[ @"+0", @"+5", @"+10", @"+15", @"+20" ] ],
@@ -652,6 +661,11 @@ void RunIosLauncher(std::vector<std::string>* launcher_args) {
     // thirds of an iPhone's screen) at 60, SMAA (TAA costs the GPU
     // time a 60 fps frame lacks here), the rest as on the Mac.
     [d registerDefaults:@{kIosResolutionKey : @1, kIosFrameLimitKey : @0}];
+    // The frame limit list grew (25, 24 before Off): a saved Off moves to its new place.
+    if (![d objectForKey:@"IosFrameLimitList"]) {
+      if ([d objectForKey:kIosFrameLimitKey] && [d integerForKey:kIosFrameLimitKey] == 3) [d setInteger:5 forKey:kIosFrameLimitKey];
+      [d setInteger:2 forKey:@"IosFrameLimitList"];
+    }
     if (![d objectForKey:@"IosDefaultsV1"]) {
       [d setInteger:1 forKey:kAntiAliasingKey];
       [d setBool:NO forKey:kHudKey];
@@ -692,6 +706,21 @@ void RunIosLauncher(std::vector<std::string>* launcher_args) {
     setenv("RECOMP_METAL_HUD", [d boolForKey:kHudKey] ? "1" : "0", 1);
     window.hidden = YES;
     window.rootViewController = nil;
+    // The launcher was upright on an iPhone, the game is sideways: the
+    // screen turns before SDL makes its window (the run loop gives the
+    // rotation its time).
+    if (IsPhone() && scene) {
+      if (@available(iOS 16.0, *)) {
+        UIWindowSceneGeometryPreferencesIOS* prefs =
+            [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+        [scene requestGeometryUpdateWithPreferences:prefs
+                                       errorHandler:^(NSError* e) {
+                                         std::fprintf(stderr, "gtaiv: turning to landscape: %s\n", e.localizedDescription.UTF8String);
+                                       }];
+        NSDate* until = [NSDate dateWithTimeIntervalSinceNow:0.8];
+        while (until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:until];
+      }
+    }
 
     ApplyOptions(d);
     ApplyLauncherLanguage(d);

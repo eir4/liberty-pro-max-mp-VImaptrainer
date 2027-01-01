@@ -50,7 +50,7 @@ if [[ ${BUILDER_OFFLINE:-0} == 1 ]]; then
                  -DFETCHCONTENT_SOURCE_DIR_COREMATH=$w/src/coremath
                  -DFETCHCONTENT_SOURCE_DIR_ZYDIS=$w/src/zydis)
 else
-  [[ -f $deps/lib/libSDL3.0.dylib ]] || PLATFORMS=macos tools/apple_deps.sh
+  [[ -f $deps/lib/libSDL3.0.dylib && -f $deps/.ffmpeg-png ]] || PLATFORMS=macos tools/apple_deps.sh
 fi
 
 say "Reference build"

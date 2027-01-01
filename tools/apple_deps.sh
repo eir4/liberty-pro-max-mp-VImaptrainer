@@ -6,7 +6,8 @@
 # no Homebrew):
 #   SDL3 3.4.18           as a dylib (it goes into the app's Frameworks)
 #   FFmpeg 9.0.2          static, only what the game uses: the Bink and MP3
-#                         decoders and demuxers, swscale
+#                         decoders and demuxers, PNG (the minimap plugin's pictures,
+#                         read through WIC), swscale
 #   glslang 16.6.0        static (HLSL to SPIR-V for the shaders)
 #   SPIRV-Cross           static, vulkan-sdk-1.4.363.0 (SPIR-V to Metal)
 # and fetches LLVM's Demangle sources (llvmorg-22.1.8) into
@@ -71,12 +72,15 @@ for p in $platforms; do
      --extra-cflags="-arch arm64 $minflag" --extra-ldflags="-arch arm64 $minflag" \
      --enable-static --disable-shared --disable-programs --disable-doc --disable-everything \
      --disable-network --disable-autodetect --enable-avcodec --enable-avformat --enable-avutil \
-     --enable-swscale --enable-decoder=mp3,mp3float,bink,binkaudio_rdft,binkaudio_dct \
-     --enable-parser=mpegaudio --enable-demuxer=bink,mp3 --enable-protocol=file --disable-asm \
+     --enable-swscale --enable-zlib --enable-decoder=mp3,mp3float,bink,binkaudio_rdft,binkaudio_dct,png \
+     --enable-parser=mpegaudio,png --enable-demuxer=bink,mp3,image2,image_png_pipe --enable-protocol=file --disable-asm \
      > $w/deps-$p-ffmpeg.log &&
    make -j"$(sysctl -n hw.ncpu)" >> $w/deps-$p-ffmpeg.log && make install > /dev/null)
   # "-framework X" as -Wl,-framework,X: CMake's de-duplication of a library
   # list drops repeated "-framework" words and leaves the bare names.
   sed -i '' -E 's/-framework ([A-Za-z]+)/-Wl,-framework,\1/g' $prefix/lib/pkgconfig/*.pc
+  # The PNG decoder needs zlib (the system's): linked with libavcodec.
+  sed -i '' -E 's/^Libs: /Libs: -lz /' $prefix/lib/pkgconfig/libavcodec.pc
+  touch $prefix/.ffmpeg-png  # (install-ios.sh: an older build without PNG is made again)
   echo "== $p: done -> $prefix"
 done

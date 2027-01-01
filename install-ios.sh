@@ -104,7 +104,7 @@ echo "$kind $device, app $bundle"
 say "Build tools and the $kind's libraries"
 brew install xcodegen
 python3 -m venv out/venv && out/venv/bin/pip -q install pillow
-[[ -d out/apple/prefix-$p ]] || PLATFORMS=$p tools/apple_deps.sh
+[[ -f out/apple/prefix-$p/.ffmpeg-png ]] || PLATFORMS=$p tools/apple_deps.sh
 
 say "Signing profile"
 # (A profile made before this device was registered does not list it, and
