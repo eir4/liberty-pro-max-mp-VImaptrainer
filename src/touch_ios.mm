@@ -8,6 +8,7 @@
 // bumpers and the d-pad); "Pad" on any layout opens a whole controller
 // (both triggers, both bumpers, the d-pad, A B X Y, the stick clicks, Start
 // and Back) for anything the three layouts do not cover, such as the phone.
+// "Log" there and in the menus shares the logs (the share sheet).
 
 #import <UIKit/UIKit.h>
 
@@ -26,7 +27,8 @@ enum Context { kOnFoot, kInVehicle, kMenu, kFull };
 std::atomic<int> g_context{kMenu};
 
 // What a button presses: an SDL gamepad button, or a trigger.
-constexpr int kLeftTrigger = -1, kRightTrigger = -2, kToggle = -3;  // kToggle: the whole controller on or off
+constexpr int kLeftTrigger = -1, kRightTrigger = -2, kToggle = -3,
+              kLog = -4;  // kToggle: the whole controller on or off; kLog: share the logs
 
 // x and y on the layouts' 2732 x 2048 screen, y up from the bottom edge; r on
 // its 2x scale.
@@ -81,7 +83,8 @@ const std::vector<Def> kLayouts[4] = {
      {"Left", 220, 400, 100, LEFT, false},
      {"Right", 580, 400, 100, RIGHT, false},
      {"Menu", 2600, 1920, 60, START, false},
-     {"Pad", 130, 1720, 60, kToggle, false}},
+     {"Pad", 130, 1720, 60, kToggle, false},
+     {"Log", 130, 1500, 60, kLog, false}},
     // Every button of a controller.
     {{"A", 2420, 230, 120, A, true},
      {"B", 2640, 430, 120, B, false},
@@ -99,7 +102,8 @@ const std::vector<Def> kLayouts[4] = {
      {"R3", 1800, 240, 80, RS, false},
      {"Back", 420, 1920, 60, BACK, false},
      {"Menu", 2600, 1920, 60, START, false},
-     {"Close", 130, 1720, 60, kToggle, false}},
+     {"Close", 130, 1720, 60, kToggle, false},
+     {"Log", 130, 1500, 60, kLog, false}},
 };
 
 constexpr CGFloat kStickRadius = 125;
@@ -137,6 +141,21 @@ bool RealPad() {
   for (int i = 0; ids && i < n; i++) real = real || !SDL_IsJoystickVirtual(ids[i]);
   SDL_free(ids);
   return real;
+}
+
+// The end of a text file (a log can be large), as text.
+NSString* Tail(NSString* path, NSUInteger limit) {
+  NSData* d = [NSData dataWithContentsOfFile:path];
+  if (!d) return @"(not readable)\n";
+  if (d.length > limit) d = [d subdataWithRange:NSMakeRange(d.length - limit, limit)];
+  NSString* s = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+  return s ?: [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding];
+}
+
+void AddFile(NSMutableString* out, NSString* title, NSString* path, NSUInteger limit) {
+  NSDictionary* a = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+  [out appendFormat:@"===== %@\n===== %@ (%@ bytes, changed %@)\n%@\n", title, path, a[NSFileSize],
+                    a[NSFileModificationDate], Tail(path, limit)];
 }
 
 }  // namespace
@@ -230,8 +249,44 @@ bool RealPad() {
   }
 }
 
+// The logs for a bug report in one text file, offered through the share sheet
+// (AirDrop, Files, Messages, the Claude app): the game's log
+// (Documents/log.txt), every VIMinimap.log under Documents (the plugin writes
+// its own, and a copy brought with the game's files is an old one: the
+// times say which), and what Documents holds.
+- (void)shareLog {
+  NSFileManager* fm = NSFileManager.defaultManager;
+  NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+  NSMutableString* out = [NSMutableString stringWithFormat:@"Liberty Pro Max, %@\n\n", [NSDate date]];
+  AddFile(out, @"the game's log", [docs stringByAppendingPathComponent:@"log.txt"], 400 * 1024);
+  [out appendString:@"\n===== the minimap plugin's logs under Documents\n"];
+  NSDirectoryEnumerator* en = [fm enumeratorAtPath:docs];
+  NSMutableArray<NSString*>* found = [NSMutableArray array];
+  for (NSString* rel in en) {
+    if (en.level > 4) {
+      [en skipDescendants];
+      continue;
+    }
+    if ([rel.lastPathComponent isEqualToString:@"VIMinimap.log"]) [found addObject:rel];
+  }
+  if (!found.count) [out appendString:@"(none)\n"];
+  for (NSString* rel in found) AddFile(out, @"the plugin's log", [docs stringByAppendingPathComponent:rel], 200 * 1024);
+  [out appendString:@"\n===== Documents\n"];
+  for (NSString* n in [fm contentsOfDirectoryAtPath:docs error:nil]) [out appendFormat:@"%@\n", n];
+  NSString* path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"LibertyProMax-log.txt"];
+  [out writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  UIViewController* top = self.window.rootViewController;
+  while (top.presentedViewController) top = top.presentedViewController;
+  if (!top) return;
+  UIActivityViewController* vc = [[UIActivityViewController alloc] initWithActivityItems:@[ [NSURL fileURLWithPath:path] ]
+                                                                   applicationActivities:nil];
+  vc.popoverPresentationController.sourceView = self;
+  vc.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds), 1, 1);
+  [top presentViewController:vc animated:YES completion:nil];
+}
+
 - (void)set:(int)press down:(bool)down {
-  if (!g_pad || press == kToggle) return;
+  if (!g_pad || press == kToggle || press == kLog) return;
   if (press == kLeftTrigger) SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, down ? 32767 : 0);
   else if (press == kRightTrigger) SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, down ? 32767 : 0);
   else SDL_SetJoystickVirtualButton(g_pad, press, down);
@@ -241,6 +296,11 @@ bool RealPad() {
   const std::vector<Def>& layout = kLayouts[_layout];
   if (layout[button].press == kToggle) {
     if (down) _pinned = !_pinned;  // (the next tick lays the other one out)
+    _buttons[button].alpha = down ? 0.75 : 0.4;
+    return;
+  }
+  if (layout[button].press == kLog) {
+    if (down) [self shareLog];
     _buttons[button].alpha = down ? 0.75 : 0.4;
     return;
   }
