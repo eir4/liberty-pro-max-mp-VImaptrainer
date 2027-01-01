@@ -4,6 +4,10 @@
 // The left half of the screen is a stick that appears under the finger, the
 // right half moves the camera, the rest are buttons. A real controller hides
 // it all and takes the virtual one's place; GTAIV_TOUCH=0 turns it off.
+// The menus show every button a menu asks for (Accept, Back, Apply, X, the
+// bumpers and the d-pad); "Pad" on any layout opens a whole controller
+// (both triggers, both bumpers, the d-pad, A B X Y, the stick clicks, Start
+// and Back) for anything the three layouts do not cover, such as the phone.
 
 #import <UIKit/UIKit.h>
 
@@ -18,11 +22,11 @@
 
 namespace {
 
-enum Context { kOnFoot, kInVehicle, kMenu };
+enum Context { kOnFoot, kInVehicle, kMenu, kFull };
 std::atomic<int> g_context{kMenu};
 
 // What a button presses: an SDL gamepad button, or a trigger.
-constexpr int kLeftTrigger = -1, kRightTrigger = -2;
+constexpr int kLeftTrigger = -1, kRightTrigger = -2, kToggle = -3;  // kToggle: the whole controller on or off
 
 // x and y on the layouts' 2732 x 2048 screen, y up from the bottom edge; r on
 // its 2x scale.
@@ -37,8 +41,9 @@ constexpr int A = SDL_GAMEPAD_BUTTON_SOUTH, B = SDL_GAMEPAD_BUTTON_EAST, X = SDL
               RS = SDL_GAMEPAD_BUTTON_RIGHT_STICK, LB = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
               RB = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, UP = SDL_GAMEPAD_BUTTON_DPAD_UP,
               RIGHT = SDL_GAMEPAD_BUTTON_DPAD_RIGHT, START = SDL_GAMEPAD_BUTTON_START,
-              BACK = SDL_GAMEPAD_BUTTON_BACK;
-const std::vector<Def> kLayouts[3] = {
+              BACK = SDL_GAMEPAD_BUTTON_BACK, DOWN = SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+              LEFT = SDL_GAMEPAD_BUTTON_DPAD_LEFT;
+const std::vector<Def> kLayouts[4] = {
     {{"Fire", 2430, 520, 135, kRightTrigger, true},
      {"Aim", 2150, 330, 115, kLeftTrigger, true},
      {"Run", 2470, 240, 115, A, false},
@@ -50,7 +55,8 @@ const std::vector<Def> kLayouts[3] = {
      {"Weapon", 1640, 150, 70, RIGHT, false},
      {"Phone", 2600, 1720, 70, UP, false},
      {"Menu", 2600, 1920, 60, START, false},
-     {"Map", 130, 1920, 60, START, false}},
+     {"Map", 130, 1920, 60, START, false},
+     {"Pad", 130, 1720, 60, kToggle, false}},
     {{"Gas", 2430, 400, 150, kRightTrigger, true},
      {"Brake", 2110, 280, 130, kLeftTrigger, true},
      {"Hand\nbrake", 2110, 610, 105, RB, false},
@@ -61,12 +67,39 @@ const std::vector<Def> kLayouts[3] = {
      {"Camera", 2600, 1500, 70, BACK, false},
      {"Phone", 2600, 1720, 70, UP, false},
      {"Menu", 2600, 1920, 60, START, false},
-     {"Map", 130, 1920, 60, START, false}},
+     {"Map", 130, 1920, 60, START, false},
+     {"Pad", 130, 1720, 60, kToggle, false}},
+    // The menus: what the bottom bar of a menu names (move, adjust, Y apply, B back).
     {{"Accept", 2430, 400, 135, A, true},
      {"Back", 2110, 280, 115, B, false},
-     {"Prev", 1830, 160, 75, LB, false},
-     {"Next", 2110, 560, 75, RB, false},
-     {"Menu", 2600, 1920, 60, START, false}},
+     {"Apply", 2430, 720, 105, Y, false},
+     {"X", 2110, 640, 80, X, false},
+     {"Prev", 1830, 160, 85, LB, false},
+     {"Next", 1830, 480, 85, RB, false},
+     {"Up", 400, 660, 100, UP, false},
+     {"Down", 400, 140, 100, DOWN, false},
+     {"Left", 220, 400, 100, LEFT, false},
+     {"Right", 580, 400, 100, RIGHT, false},
+     {"Menu", 2600, 1920, 60, START, false},
+     {"Pad", 130, 1720, 60, kToggle, false}},
+    // Every button of a controller.
+    {{"A", 2420, 230, 120, A, true},
+     {"B", 2640, 430, 120, B, false},
+     {"X", 2200, 430, 120, X, false},
+     {"Y", 2420, 650, 120, Y, false},
+     {"LB", 130, 1000, 95, LB, false},
+     {"LT", 130, 1260, 95, kLeftTrigger, false},
+     {"RB", 2600, 1000, 95, RB, false},
+     {"RT", 2600, 1260, 95, kRightTrigger, false},
+     {"Up", 400, 660, 100, UP, false},
+     {"Down", 400, 140, 100, DOWN, false},
+     {"Left", 220, 400, 100, LEFT, false},
+     {"Right", 580, 400, 100, RIGHT, false},
+     {"L3", 900, 240, 80, LS, false},
+     {"R3", 1800, 240, 80, RS, false},
+     {"Back", 420, 1920, 60, BACK, false},
+     {"Menu", 2600, 1920, 60, START, false},
+     {"Close", 130, 1720, 60, kToggle, false}},
 };
 
 constexpr CGFloat kStickRadius = 125;
@@ -120,6 +153,7 @@ bool RealPad() {
   std::unordered_map<void*, Track> _tracks;
   NSMutableArray<UIView*>* _buttons;
   int _layout;
+  BOOL _pinned;  // the whole controller, wanted by the "Pad" button
   UIView* _ring;
   UIView* _knob;
   CGSize _laidOutFor;
@@ -197,7 +231,7 @@ bool RealPad() {
 }
 
 - (void)set:(int)press down:(bool)down {
-  if (!g_pad) return;
+  if (!g_pad || press == kToggle) return;
   if (press == kLeftTrigger) SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, down ? 32767 : 0);
   else if (press == kRightTrigger) SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, down ? 32767 : 0);
   else SDL_SetJoystickVirtualButton(g_pad, press, down);
@@ -205,6 +239,11 @@ bool RealPad() {
 
 - (void)press:(int)button down:(bool)down {
   const std::vector<Def>& layout = kLayouts[_layout];
+  if (layout[button].press == kToggle) {
+    if (down) _pinned = !_pinned;  // (the next tick lays the other one out)
+    _buttons[button].alpha = down ? 0.75 : 0.4;
+    return;
+  }
   // (Two buttons can press the same thing: held while either is.)
   bool held = down;
   for (const auto& [t, track] : _tracks)
@@ -284,7 +323,7 @@ bool RealPad() {
 // finger went since the last one, eased so that a stopped finger stops it. Both
 // by the time since the last tick, so the camera feels the same at any frame rate.
 - (void)tick {
-  const int want = g_context.load();
+  const int want = _pinned ? int(kFull) : g_context.load();
   if (want != _layout || !CGSizeEqualToSize(_laidOutFor, self.bounds.size)) [self showLayout:want];
   const CFTimeInterval now = CACurrentMediaTime();
   const CGFloat dt = _lastTick > 0 ? std::max<CGFloat>(now - _lastTick, 1.0 / 240) : 1.0 / 60;
