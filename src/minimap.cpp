@@ -642,6 +642,14 @@ void f_00D498A0(Ctx& c) {
   const uint32_t nth = ++draws;
   if (nth == 2 || nth == 100 || nth == 1000 || nth % 20000 == 0)
     MM_LOG("minimap: radar draw #%u (hook %s, in plugin %s)\n", nth, g_enabled.load() ? "on" : "off", t_in_detour ? "yes" : "no");
+  if (nth == 2) {
+    // Where the game's data is: the device global at its usual address and
+    // at the plugin's (the game may sit lower on a phone), and the
+    // plugin's view of the screen (its "drew:" line) against the game's.
+    uint32_t a1 = 0, a2 = 0;
+    try { a1 = Rd32(0x01745630); a2 = Rd32(0x015C5630); } catch (...) {}
+    MM_LOG("minimap: device global 01745630 holds %08X, 015C5630 holds %08X\n", a1, a2);
+  }
   if (OptionOn("GTAIV_MINIMAP", true)) {
     if (!t_in_detour) {
       if (g_enabled.load()) {
