@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
@@ -72,6 +73,91 @@ void ReturnStd(Ctx& c, uint32_t v, int nargs) {
   c.esp += 4 + 4 * uint32_t(nargs);
 }
 
+// The iPhone's HUD (GTAIV_PHONE_HUD=1, set by the launcher on an iPhone): the
+// screen has rounded corners and a notch, so the map goes to the top, clear of
+// them, and health and armour are two round gauges to its left (where the
+// phone's own status icons sit) instead of the plugin's bars at the top left.
+//
+// The plugin reads its panel from VIMinimap/VIMinimap.ini, [Panel] X, Y,
+// Width and Height in pixels of a 1920x1080 screen (scaled by the screen's
+// height). Its UI commands (MM_UI) use a 720 high screen: this is a picture
+// of those, 1 unit = 1/720 of the screen's height.
+bool g_phone_hud = false;
+constexpr int kPhonePanelX = 200, kPhonePanelY = 50, kPhonePanelW = 302, kPhonePanelH = 168;
+constexpr float kGaugeD = 50.f, kGaugeX = 92.f, kGaugeY0 = 58.f, kGaugeStep = 58.f;
+
+// Sets the keys of the ini's [Panel] section (the rest of each line, its comment, stays).
+void SetPanelLayout() {
+  const char* dir = std::getenv("GTAIV_GAME_DIR");
+  if (!dir || !*dir) return;
+  const std::string path = std::string(dir) + "/VIMinimap/VIMinimap.ini";
+  std::ifstream in(path);
+  if (!in) {
+    MM_LOG("minimap: phone layout: %s is missing\n", path.c_str());
+    return;
+  }
+  std::vector<std::string> lines;
+  for (std::string l; std::getline(in, l);) lines.push_back(l);
+  in.close();
+  const struct { const char* key; int value; } kKeys[] = {
+      {"X", kPhonePanelX}, {"Y", kPhonePanelY}, {"Width", kPhonePanelW}, {"Height", kPhonePanelH}};
+  bool panel = false, changed = false;
+  for (std::string& l : lines) {
+    const size_t a = l.find_first_not_of(" \t");
+    if (a == std::string::npos) continue;
+    if (l[a] == '[') {
+      panel = l.compare(a, 7, "[Panel]") == 0;
+      continue;
+    }
+    if (!panel) continue;
+    const size_t eq = l.find('=');
+    if (eq == std::string::npos) continue;
+    size_t k1 = l.find_last_not_of(" \t", eq - 1);
+    const std::string key = k1 == std::string::npos ? "" : l.substr(a, k1 - a + 1);
+    for (const auto& k : kKeys) {
+      if (key != k.key) continue;
+      const size_t rest = l.find(';', eq);
+      std::string now = l.substr(0, eq + 1) + " " + std::to_string(k.value);
+      if (rest != std::string::npos) now += std::string(rest > now.size() ? rest - now.size() : 1, ' ') + l.substr(rest);
+      if (now != l) { l = now; changed = true; }
+    }
+  }
+  if (!changed) return;
+  std::ofstream out(path, std::ios::trunc);
+  for (const std::string& l : lines) out << l << "\n";
+  MM_LOG("minimap: phone layout written to %s\n", path.c_str());
+}
+
+// One round gauge: a dark disc, a ring of dots lit clockwise from the top up
+// to `value`, and the icon in the middle (a cross for health, a shield for armour).
+void AddGauge(std::string& s, float cx, float cy, float value, int lit, const int rgb[3], bool shield) {
+  char b[160];
+  auto P = [&](float x, float y, float w, float h, int r, int g, int bl, float a, float rad) {
+    std::snprintf(b, sizeof b, "P %.1f %.1f %.1f %.1f %d %d %d %.2f %.1f\n", x, y, w, h, r, g, bl, a, rad);
+    s += b;
+  };
+  (void)value;
+  P(cx - kGaugeD / 2, cy - kGaugeD / 2, kGaugeD, kGaugeD, 8, 9, 12, 0.62f, kGaugeD / 2);
+  constexpr int kDots = 20;
+  const float ring = kGaugeD / 2 - 4.5f, dot = 4.f;
+  for (int i = 0; i < kDots; i++) {
+    const float th = (-90.f + 360.f * float(i) / kDots) * 3.14159265f / 180.f;
+    const bool on = i < lit;
+    P(cx + ring * std::cos(th) - dot / 2, cy + ring * std::sin(th) - dot / 2, dot, dot, on ? rgb[0] : 255, on ? rgb[1] : 255,
+      on ? rgb[2] : 255, on ? 0.95f : 0.16f, dot / 2);
+  }
+  if (!shield) {  // a cross
+    P(cx - 1.8f, cy - 7.f, 3.6f, 14.f, 255, 255, 255, 1.f, 1.f);
+    P(cx - 7.f, cy - 1.8f, 14.f, 3.6f, 255, 255, 255, 1.f, 1.f);
+  } else {  // a shield, in rows
+    P(cx - 6.5f, cy - 7.5f, 13.f, 3.f, 255, 255, 255, 1.f, 1.f);
+    P(cx - 6.5f, cy - 4.5f, 13.f, 4.f, 255, 255, 255, 1.f, 1.f);
+    P(cx - 5.5f, cy - 0.5f, 11.f, 3.f, 255, 255, 255, 1.f, 1.f);
+    P(cx - 3.5f, cy + 2.5f, 7.f, 3.f, 255, 255, 255, 1.f, 1.f);
+    P(cx - 1.5f, cy + 5.5f, 3.f, 2.f, 255, 255, 255, 1.f, 1.f);
+  }
+}
+
 // Loads the plugin the first time the radar is drawn (the game is up by
 // then): LoadLibraryA runs its DllMain, which starts its thread.
 void LoadPlugin(Ctx& c) {
@@ -86,7 +172,11 @@ void LoadPlugin(Ctx& c) {
   }
   static const char kName[] = "VIMinimap.asi";
   for (size_t i = 0; i < sizeof kName; i++) Wr8(name + gaddr(i), uint8_t(kName[i]));
-  MM_LOG("minimap: loading VIMinimap.asi\n");
+  if (OptionOn("GTAIV_PHONE_HUD", false)) {
+    g_phone_hud = true;
+    SetPanelLayout();  // before the plugin reads its ini
+  }
+  MM_LOG("minimap: loading VIMinimap.asi%s\n", g_phone_hud ? " (phone layout)" : "");
   if (!CallGuest(c, load, {name})) MM_LOG("minimap: VIMinimap.asi did not load\n");
   else MM_LOG("minimap: VIMinimap.asi loaded; waiting for its hook\n");
 }
@@ -193,7 +283,10 @@ struct MinimapState {
   std::vector<int> hud;
   bool bars_on = true, route_on = true;
   bool init = false;
-  gaddr mm_blips = 0, mm_want = 0, mm_text = 0;
+  gaddr mm_blips = 0, mm_want = 0, mm_text = 0, mm_ui = 0;
+  bool phone_hud = false;  // an iPhone: the map at the top, health and armour as circles
+  int ui_lit_h = -1, ui_lit_a = -1;
+  std::string ui_cmds;
   int logged_seen = 0;
 };
 MinimapState g_ms;
@@ -436,6 +529,8 @@ void FeedPlugin(Ctx& c) {
     m.mm_blips = BindImport("VIMinimap.asi", "MM_Blips");
     m.mm_want = BindImport("VIMinimap.asi", "MM_Want");
     m.mm_text = BindImport("VIMinimap.asi", "MM_Text");
+    m.mm_ui = BindImport("VIMinimap.asi", "MM_UI");
+    m.phone_hud = g_phone_hud;
     m.bars_on = OptionOn("GTAIV_MINIMAP_BARS", true);
     m.route_on = OptionOn("GTAIV_MINIMAP_ROUTE", true);
     MM_LOG("minimap: MM_Frame %08X, MM_Blips %08X, MM_Want %08X, MM_Text %08X\n", unsigned(f), unsigned(m.mm_blips),
@@ -443,13 +538,14 @@ void FeedPlugin(Ctx& c) {
   }
   hook::KeepRegs keep(c);
   const uint32_t esp0 = c.esp;
-  constexpr uint32_t kBlipBytes = 500 * 32, kTextBytes = 128;
-  c.esp -= natives::kSize + sizeof(MMFrame) + kTextBytes + kBlipBytes + 0x40;
+  constexpr uint32_t kBlipBytes = 500 * 32, kTextBytes = 128, kUiBytes = 6144;
+  c.esp -= natives::kSize + sizeof(MMFrame) + kTextBytes + kBlipBytes + kUiBytes + 0x40;
   const uint32_t base = uint32_t(c.esp) & ~0xFu;
   c.esp = base;
   const uint32_t frame = base + natives::kSize;
   const uint32_t text = frame + sizeof(MMFrame) + 0x10;
   const uint32_t blips = text + kTextBytes;
+  const uint32_t ui = blips + kBlipBytes;
   std::memset(GPtr(frame), 0, sizeof(MMFrame));
   Native n{c, base};
   MMFrame f{};
@@ -520,6 +616,22 @@ void FeedPlugin(Ctx& c) {
         f.health = Clamp01(float(hp - 100) / 100.f);
         f.armour = Clamp01(float(ar) / 100.f);
         f.bars = 1;
+        if (m.phone_hud && m.mm_ui) {
+          // two round gauges beside the map instead of the plugin's bars
+          f.bars = 0;
+          const int lh = int(std::lround(f.health * 20.f)), la = int(std::lround(f.armour * 20.f));
+          if (lh != m.ui_lit_h || la != m.ui_lit_a || m.ui_cmds.empty()) {
+            m.ui_lit_h = lh;
+            m.ui_lit_a = la;
+            static constexpr int kGreen[3] = {110, 205, 95}, kBlue[3] = {95, 155, 235};
+            m.ui_cmds.clear();
+            AddGauge(m.ui_cmds, kGaugeX, kGaugeY0, f.health, lh, kGreen, false);
+            AddGauge(m.ui_cmds, kGaugeX, kGaugeY0 + kGaugeStep, f.armour, la, kBlue, true);
+            if (m.ui_cmds.size() + 1 > kUiBytes) m.ui_cmds.clear();
+          }
+          for (size_t i = 0; i <= m.ui_cmds.size(); i++) Wr8(ui + uint32_t(i), i < m.ui_cmds.size() ? uint8_t(m.ui_cmds[i]) : 0);
+          CallGuest(c, m.mm_ui, {5u, ui});
+        }
       }
       // the blips: a scan in slices, then a refresh ten times a second
       if (m.scan_at < 0 && now >= m.next_scan) {

@@ -123,3 +123,16 @@ capabilities"*. `--free` builds without them:
   a paid developer account is the way.
 - The profile lasts 7 days; run `./rebuild.sh --iphone --no-game` again then
   (the game's files stay on the device).
+
+## The launcher's pictures and the iPhone's HUD
+
+- The iPhone and iPad launcher has three tabs (Game, Multiplayer, Settings),
+  chosen from the pill at the bottom. Each can have a picture of your own at
+  the top: put `game.jpg`, `multiplayer.jpg` and `settings.jpg` (or `.png`) in
+  `port/ios/art/` before building. They are bundled into the app and never
+  committed (see `port/ios/art/README.md`); a tab without one is black.
+- On an iPhone the minimap sits at the top, clear of the rounded corners and
+  the notch, with health and armour as two round gauges to its left. The
+  launcher sets `GTAIV_PHONE_HUD=1`; `GTAIV_PHONE_HUD=0` keeps the plugin's own
+  layout. The panel's place is written into `VIMinimap/VIMinimap.ini`
+  ([Panel] X, Y, Width, Height) when the plugin starts.

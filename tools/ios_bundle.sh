@@ -54,6 +54,22 @@ rsync -a --delete $BUILD/x86recomp/librecomp_*.dylib $PREFIX/lib/libSDL3.0.dylib
 # The launcher's logo (the icon's artwork).
 [[ -f $ICONS/icon1024.png ]] && cp $ICONS/icon1024.png $app/LauncherLogo.png
 
+# The launcher's tab pictures: the player's own, from port/ios/art/ (game,
+# multiplayer, settings; .jpg or .png). None ships with the app; a tab without
+# one is plain black.
+art=$here/port/ios/art
+n=0
+for name in game multiplayer settings; do
+  for ext in jpg jpeg png; do
+    if [[ -f $art/$name.$ext ]]; then
+      cp $art/$name.$ext "$app/LauncherArt$n.${ext/jpeg/jpg}"
+      echo "launcher picture $n: $art/$name.$ext"
+      break
+    fi
+  done
+  n=$((n + 1))
+done
+
 # Icon: an asset catalog compiled by actool, its keys merged in.
 icons=$OUT/icon
 mkdir -p $icons

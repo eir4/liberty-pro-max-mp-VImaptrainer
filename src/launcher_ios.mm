@@ -114,10 +114,64 @@ bool g_play = false;
 - (void)cancel:(id)sender { if (self.cancelHandler) self.cancelHandler(); }
 @end
 
+// The picture at the top of a tab: the player's own artwork (port/ios/art/,
+// bundled as LauncherArt0..2; none ships with the app), its lower half blurred
+// and faded into the launcher's black. Without a picture it is plain black.
+static UIImage* TabArt(NSInteger tab) {
+  for (NSString* ext in @[ @"jpg", @"png" ]) {
+    UIImage* image = [UIImage imageNamed:[NSString stringWithFormat:@"LauncherArt%ld.%@", (long)tab, ext]];
+    if (image) return image;
+  }
+  return nil;
+}
+
+@interface LpmArtView : UIView
+@property(strong) UIImageView* picture;
+@property(strong) UIVisualEffectView* blur;
+@property(strong) CAGradientLayer* blurMask;
+@property(strong) CAGradientLayer* fade;
+@end
+@implementation LpmArtView
+- (instancetype)initWithImage:(UIImage*)image {
+  if ((self = [super initWithFrame:CGRectZero])) {
+    self.clipsToBounds = YES;
+    self.backgroundColor = UIColor.blackColor;
+    _picture = [[UIImageView alloc] initWithImage:image];
+    _picture.contentMode = UIViewContentModeScaleAspectFill;
+    _picture.clipsToBounds = YES;
+    [self addSubview:_picture];
+    // The blur covers the whole picture but shows only toward the bottom.
+    _blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    _blurMask = [CAGradientLayer layer];
+    _blurMask.colors = @[ (id)UIColor.clearColor.CGColor, (id)UIColor.blackColor.CGColor ];
+    _blurMask.startPoint = CGPointMake(0.5, 0.35);
+    _blurMask.endPoint = CGPointMake(0.5, 0.8);
+    _blur.layer.mask = _blurMask;
+    [self addSubview:_blur];
+    _fade = [CAGradientLayer layer];
+    _fade.colors = @[ (id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)UIColor.blackColor.CGColor ];
+    _fade.startPoint = CGPointMake(0.5, 0.4);
+    _fade.endPoint = CGPointMake(0.5, 1.0);
+    [self.layer addSublayer:_fade];
+  }
+  return self;
+}
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  _picture.frame = self.bounds;
+  _blur.frame = self.bounds;
+  _blurMask.frame = self.bounds;
+  _fade.frame = self.bounds;
+  [CATransaction commit];
+}
+@end
+
 @interface LpmAchievements : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @end
 
-@interface LpmLauncher : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@interface LpmLauncher : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 @property(strong) UITableView* table;
 @property(strong) LpmShaderPreparation* shaderPreparation;
 @property(strong) LpmShaderProgress* shaderProgress;
@@ -125,10 +179,27 @@ bool g_play = false;
 
 @implementation LpmLauncher {
   NSUserDefaults* _d;
+  NSInteger _tab;  // 0 Game, 1 Multiplayer, 2 Settings
+  NSMutableArray<UIButton*>* _pillButtons;
 }
 
 // (kShaders is not shown: FixShown.)
-typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixesSection, kSectionCount, kShaders };
+typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixesSection, kSectionCount, kShaders, kNetwork };
+
+// The sections each tab shows, in order; the table's section numbers are the
+// positions in that list.
+- (NSArray<NSNumber*>*)tabSections {
+  switch (_tab) {
+    case 1: return @[ @(kNetwork) ];
+    case 2: return @[ @(kExtrasSection), @(kGraphics), @(kFixesSection) ];
+    default: return @[ @(kGame) ];
+  }
+}
+- (NSInteger)logical:(NSInteger)visible { return [self.tabSections[visible] integerValue]; }
+- (NSInteger)visible:(NSInteger)section {
+  const NSUInteger i = [self.tabSections indexOfObject:@(section)];
+  return i == NSNotFound ? -1 : NSInteger(i);
+}
 
 - (instancetype)init {
   if ((self = [super init])) _d = NSUserDefaults.standardUserDefaults;
@@ -138,7 +209,9 @@ typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixe
 // An iPhone's launcher is upright (a list reads better that way); the game is
 // sideways (RunIosLauncher turns the screen when Play is pressed).
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-  return IsPhone() ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
+  // Upright until Play is pressed; then sideways (the screen turns before the game starts).
+  if (!IsPhone()) return UIInterfaceOrientationMaskLandscape;
+  return g_play ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;
 }
 
 - (void)viewDidLoad {
@@ -150,54 +223,164 @@ typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixe
   self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
   self.view.backgroundColor = UIColor.blackColor;
 
-  UIImageView* logo = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"LauncherLogo.png"]];
-  logo.contentMode = UIViewContentModeScaleAspectFit;
-  logo.translatesAutoresizingMaskIntoConstraints = NO;
-  UILabel* title = [UILabel new];
-  title.text = @"Liberty Pro Max";
-  title.font = [UIFont systemFontOfSize:34 weight:UIFontWeightBold];
-  title.textColor = UIColor.whiteColor;
-  title.translatesAutoresizingMaskIntoConstraints = NO;
-
-  UIButton* play = [UIButton buttonWithType:UIButtonTypeSystem];
-  UIButtonConfiguration* pc = [UIButtonConfiguration filledButtonConfiguration];
-  pc.title = @"Play";
-  pc.baseBackgroundColor = UIColor.whiteColor;
-  pc.baseForegroundColor = UIColor.blackColor;
-  pc.cornerStyle = UIButtonConfigurationCornerStyleLarge;
-  pc.titleTextAttributesTransformer = ^NSDictionary*(NSDictionary* a) {
-    NSMutableDictionary* m = a.mutableCopy;
-    m[NSFontAttributeName] = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
-    return m;
-  };
-  play.configuration = pc;
-  play.translatesAutoresizingMaskIntoConstraints = NO;
-  [play addTarget:self action:@selector(play:) forControlEvents:UIControlEventTouchUpInside];
-
   self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
   self.table.dataSource = self;
   self.table.delegate = self;
   self.table.backgroundColor = UIColor.blackColor;
   self.table.translatesAutoresizingMaskIntoConstraints = NO;
-
-  for (UIView* v in @[ logo, title, self.table, play ]) [self.view addSubview:v];
-  UILayoutGuide* g = self.view.safeAreaLayoutGuide;
+  // The picture starts at the very top of the screen, behind the status bar.
+  self.table.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+  self.table.contentInset = UIEdgeInsetsMake(0, 0, 110, 0);
+  self.table.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 110, 0);
+  self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+  [self.view addSubview:self.table];
   [NSLayoutConstraint activateConstraints:@[
-    [logo.topAnchor constraintEqualToAnchor:g.topAnchor constant:16],
-    [logo.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:32],
-    [logo.widthAnchor constraintEqualToConstant:96],
-    [logo.heightAnchor constraintEqualToConstant:96],
-    [title.centerYAnchor constraintEqualToAnchor:logo.centerYAnchor],
-    [title.leadingAnchor constraintEqualToAnchor:logo.trailingAnchor constant:20],
-    [play.centerYAnchor constraintEqualToAnchor:logo.centerYAnchor],
-    [play.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-32],
-    [play.widthAnchor constraintEqualToConstant:220],
-    [play.heightAnchor constraintEqualToConstant:64],
-    [self.table.topAnchor constraintEqualToAnchor:logo.bottomAnchor constant:12],
-    [self.table.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
-    [self.table.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+    [self.table.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+    [self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+    [self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
     [self.table.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
   ]];
+  [self buildHeader];
+  [self buildPill];
+}
+
+// The top of a tab: its picture, its name, and on the Game tab the Play button
+// (under the name, so the two cannot meet on a narrow screen).
+- (void)buildHeader {
+  const CGFloat w = self.view.bounds.width > 0 ? self.view.bounds.width : UIScreen.mainScreen.bounds.size.width;
+  const CGFloat h = _tab == 0 ? 380 : 290;
+  UIView* head = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
+  LpmArtView* art = [[LpmArtView alloc] initWithImage:TabArt(_tab)];
+  art.frame = head.bounds;
+  art.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  [head addSubview:art];
+
+  UIImageView* logo = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"LauncherLogo.png"]];
+  logo.contentMode = UIViewContentModeScaleAspectFit;
+  logo.layer.cornerRadius = 11;
+  logo.clipsToBounds = YES;
+  logo.translatesAutoresizingMaskIntoConstraints = NO;
+  UILabel* title = [UILabel new];
+  title.text = @[ @"Liberty Pro Max", @"Multiplayer", @"Settings" ][_tab];
+  title.font = [UIFont systemFontOfSize:32 weight:UIFontWeightBold];
+  title.textColor = UIColor.whiteColor;
+  title.adjustsFontSizeToFitWidth = YES;
+  title.minimumScaleFactor = 0.7;
+  title.translatesAutoresizingMaskIntoConstraints = NO;
+  [head addSubview:logo];
+  [head addSubview:title];
+  const CGFloat below = _tab == 0 ? 16 + 56 + 14 : 18;
+  [NSLayoutConstraint activateConstraints:@[
+    [logo.leadingAnchor constraintEqualToAnchor:head.leadingAnchor constant:20],
+    [logo.widthAnchor constraintEqualToConstant:48],
+    [logo.heightAnchor constraintEqualToConstant:48],
+    [logo.bottomAnchor constraintEqualToAnchor:head.bottomAnchor constant:-below],
+    [title.leadingAnchor constraintEqualToAnchor:logo.trailingAnchor constant:12],
+    [title.trailingAnchor constraintLessThanOrEqualToAnchor:head.trailingAnchor constant:-20],
+    [title.centerYAnchor constraintEqualToAnchor:logo.centerYAnchor],
+  ]];
+
+  if (_tab == 0) {
+    UIButton* play = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration* pc = [UIButtonConfiguration filledButtonConfiguration];
+    pc.title = @"Play";
+    pc.baseBackgroundColor = UIColor.whiteColor;
+    pc.baseForegroundColor = UIColor.blackColor;
+    pc.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+    pc.titleTextAttributesTransformer = ^NSDictionary*(NSDictionary* a) {
+      NSMutableDictionary* m = a.mutableCopy;
+      m[NSFontAttributeName] = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+      return m;
+    };
+    play.configuration = pc;
+    play.translatesAutoresizingMaskIntoConstraints = NO;
+    [play addTarget:self action:@selector(play:) forControlEvents:UIControlEventTouchUpInside];
+    [head addSubview:play];
+    [NSLayoutConstraint activateConstraints:@[
+      [play.leadingAnchor constraintEqualToAnchor:head.leadingAnchor constant:20],
+      [play.trailingAnchor constraintEqualToAnchor:head.trailingAnchor constant:-20],
+      [play.bottomAnchor constraintEqualToAnchor:head.bottomAnchor constant:-16],
+      [play.heightAnchor constraintEqualToConstant:56],
+    ]];
+  }
+  self.table.tableHeaderView = head;
+}
+
+// The floating pill at the bottom: one icon a tab.
+- (void)buildPill {
+  NSArray* icons = @[ @"gamecontroller.fill", @"network", @"gearshape.fill" ];
+  NSArray* names = @[ @"Game", @"Multiplayer", @"Settings" ];
+  _pillButtons = [NSMutableArray array];
+  for (NSInteger i = 0; i < 3; ++i) {
+    UIButton* b = [UIButton buttonWithType:UIButtonTypeCustom];
+    UIButtonConfiguration* c = [UIButtonConfiguration plainButtonConfiguration];
+    c.image = [UIImage systemImageNamed:icons[i]
+                      withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22
+                                                                                       weight:UIImageSymbolWeightSemibold]];
+    c.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    b.configuration = c;
+    b.configurationUpdateHandler = ^(UIButton* button) {
+      UIButtonConfiguration* cc = button.configuration;
+      cc.baseForegroundColor = button.isSelected ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.55];
+      cc.background.backgroundColor = button.isSelected ? [UIColor colorWithWhite:1 alpha:0.22] : UIColor.clearColor;
+      button.configuration = cc;
+    };
+    b.selected = i == _tab;
+    b.tag = i;
+    b.accessibilityLabel = names[i];
+    b.translatesAutoresizingMaskIntoConstraints = NO;
+    [b.widthAnchor constraintEqualToConstant:76].active = YES;
+    [b.heightAnchor constraintEqualToConstant:54].active = YES;
+    [b addTarget:self action:@selector(tabTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [_pillButtons addObject:b];
+  }
+  UIVisualEffectView* pill = [[UIVisualEffectView alloc]
+      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+  pill.layer.cornerRadius = 35;
+  pill.clipsToBounds = YES;
+  pill.layer.borderWidth = 0.5;
+  pill.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.2].CGColor;
+  pill.translatesAutoresizingMaskIntoConstraints = NO;
+  UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:_pillButtons];
+  row.axis = UILayoutConstraintAxisHorizontal;
+  row.spacing = 6;
+  row.translatesAutoresizingMaskIntoConstraints = NO;
+  [pill.contentView addSubview:row];
+  [self.view addSubview:pill];
+  [NSLayoutConstraint activateConstraints:@[
+    [row.topAnchor constraintEqualToAnchor:pill.contentView.topAnchor constant:8],
+    [row.bottomAnchor constraintEqualToAnchor:pill.contentView.bottomAnchor constant:-8],
+    [row.leadingAnchor constraintEqualToAnchor:pill.contentView.leadingAnchor constant:8],
+    [row.trailingAnchor constraintEqualToAnchor:pill.contentView.trailingAnchor constant:-8],
+    [pill.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+    [pill.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8],
+  ]];
+}
+
+- (void)tabTapped:(UIButton*)button {
+  if (button.tag == _tab) return;
+  [self.view endEditing:YES];
+  _tab = button.tag;
+  for (UIButton* b in _pillButtons) b.selected = b.tag == _tab;
+  [UIView transitionWithView:self.view duration:0.2 options:UIViewAnimationOptionTransitionCrossDissolve
+      animations:^{
+        [self buildHeader];
+        [self.table reloadData];
+        self.table.contentOffset = CGPointZero;
+      }
+      completion:nil];
+}
+
+// The name and the hosts of a multiplayer game are stored as typed (empty: removed).
+- (void)netEdited:(UITextField*)f {
+  NSString* key = f.tag == 0 ? kNetNameKey : kNetHostsKey;
+  NSString* v = [f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if (v.length) [_d setObject:v forKey:key];
+  else [_d removeObjectForKey:key];
+}
+- (BOOL)textFieldShouldReturn:(UITextField*)f {
+  [f resignFirstResponder];
+  return YES;
 }
 
 - (void)play:(id)sender {
@@ -209,11 +392,13 @@ typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixe
 // ---- rows
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView*)t {
-  return kSectionCount;
+  return NSInteger(self.tabSections.count);
 }
 
 - (NSString*)tableView:(UITableView*)t titleForHeaderInSection:(NSInteger)s {
+  s = [self logical:s];
   switch (s) {
+    case kNetwork: return @"Local network game";
     case kGame: return @"Game";
     case kExtrasSection: return @"Extras";
     case kGraphics: return @"Graphics";
@@ -223,6 +408,11 @@ typedef NS_ENUM(NSInteger, LpmSection) { kGame, kExtrasSection, kGraphics, kFixe
 }
 
 - (NSString*)tableView:(UITableView*)t titleForFooterInSection:(NSInteger)s {
+  s = [self logical:s];
+  if (s == kNetwork)
+    return @"Players on the same Wi-Fi (or the same Tailscale network) find each other from the game's own "
+           @"multiplayer menu. To reach someone beyond this network, enter their address under Join directly. "
+           @"Everyone needs a build with the network fix. The iPhone is not tested yet.";
   if (s == kGraphics)
     return @"Lower resolutions keep 60 fps steadier in busy streets. SMAA smooths edges cheaply; TAA also "
            @"steadies wires, fences and leaves. Relaunch the app after changing Performance overlay.";
@@ -261,7 +451,9 @@ static NSArray* GraphicsRows() {
 }
 
 - (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s {
+  s = [self logical:s];
   switch (s) {
+    case kNetwork: return 2;
     case kGame: return GameRows().count + (!TARGET_OS_TV ? 1 : 0);
     case kExtrasSection: return ExtraCount() + 1;  // the last row opens the list
     case kGraphics: return GraphicsRows().count;
@@ -276,7 +468,8 @@ static NSInteger AaSegment(NSInteger v) { return v == 1 ? 1 : v == 3 ? 2 : 0; }
 static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0; }
 
 - (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)ip {
-  if (ip.section == kGame && ip.row == NSInteger(GameRows().count)) {
+  const NSInteger sec = [self logical:ip.section];
+  if (sec == kGame && ip.row == NSInteger(GameRows().count)) {
     UITableViewCell* cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.textLabel.text = @"Compile Shaders";
     cell.detailTextLabel.text = self.shaderPreparation.note;
@@ -291,15 +484,35 @@ static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0
   cell.selectionStyle = UITableViewCellSelectionStyleNone;
   cell.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1];
   cell.textLabel.numberOfLines = 0;
-  if (ip.section == kExtrasSection && ip.row == ExtraCount()) {
+  if (sec == kNetwork) {
+    const bool name = ip.row == 0;
+    cell.textLabel.text = name ? @"Player name" : @"Join directly";
+    UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 36)];
+    f.textAlignment = NSTextAlignmentRight;
+    f.textColor = UIColor.whiteColor;
+    f.placeholder = name ? UIDevice.currentDevice.model : @"100.101.102.103";
+    f.text = [_d stringForKey:name ? kNetNameKey : kNetHostsKey];
+    f.autocorrectionType = UITextAutocorrectionTypeNo;
+    f.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    f.keyboardType = name ? UIKeyboardTypeDefault : UIKeyboardTypeURL;
+    f.returnKeyType = UIReturnKeyDone;
+    f.clearButtonMode = UITextFieldViewModeWhileEditing;
+    f.tag = name ? 0 : 1;
+    f.delegate = self;
+    f.accessibilityIdentifier = name ? kNetNameKey : kNetHostsKey;
+    [f addTarget:self action:@selector(netEdited:) forControlEvents:UIControlEventEditingChanged];
+    cell.accessoryView = f;
+    return cell;
+  }
+  if (sec == kExtrasSection && ip.row == ExtraCount()) {
     cell.textLabel.text = @"Achievements";
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
   }
   NSString* key;
-  if (ip.section == kGame || ip.section == kExtrasSection || ip.section == kFixesSection) {
-    if (ip.section == kGame) {
+  if (sec == kGame || sec == kExtrasSection || sec == kFixesSection) {
+    if (sec == kGame) {
       NSArray* row = GameRows()[ip.row];
       cell.textLabel.text = row[0];
       key = row[1];
@@ -336,7 +549,7 @@ static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0
         return cell;
       }
     } else {
-      const Fix& f = ip.section == kExtrasSection ? ExtraAt(ip.row) : ShownFix(ip.row);
+      const Fix& f = sec == kExtrasSection ? ExtraAt(ip.row) : ShownFix(ip.row);
       // (On the iPad the saves go through iCloud Drive: save_cloud.mm.)
       cell.textLabel.text = [f.key isEqualToString:@"SaveSync"] ? @"Saves synced with your Mac through iCloud Drive" : f.title;
       key = f.key;
@@ -350,7 +563,7 @@ static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0
   }
   NSArray* items;
   NSInteger value;
-  if (ip.section == kGraphics) {
+  if (sec == kGraphics) {
     NSArray* row = GraphicsRows()[ip.row];
     cell.textLabel.text = row[0];
     key = row[1];
@@ -385,7 +598,8 @@ static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0
   NSString* key = seg.accessibilityIdentifier;
   if ([key isEqualToString:kAntiAliasingKey]) {
     [_d setInteger:AaValue(seg.selectedSegmentIndex) forKey:key];
-    [self.table reloadSections:[NSIndexSet indexSetWithIndex:kGraphics] withRowAnimation:UITableViewRowAnimationNone];
+    const NSInteger at = [self visible:kGraphics];
+    if (at >= 0) [self.table reloadSections:[NSIndexSet indexSetWithIndex:at] withRowAnimation:UITableViewRowAnimationNone];
   } else if ([key isEqualToString:kHudKey])
     [_d setBool:seg.selectedSegmentIndex == 1 forKey:key];
   else
@@ -393,8 +607,8 @@ static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0
 }
 
 - (void)updateShaderPreparation {
-  NSIndexPath* ip = [NSIndexPath indexPathForRow:GameRows().count inSection:kGame];
-  if (self.table && (!self.shaderProgress || !self.shaderPreparation.running))
+  NSIndexPath* ip = [NSIndexPath indexPathForRow:GameRows().count inSection:0];
+  if (self.table && _tab == 0 && (!self.shaderProgress || !self.shaderPreparation.running))
     [self.table reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
   if (!self.shaderProgress) return;
   if (!self.shaderPreparation.running) {
@@ -413,13 +627,14 @@ static NSInteger AaValue(NSInteger seg) { return seg == 1 ? 1 : seg == 2 ? 3 : 0
 }
 - (void)tableView:(UITableView*)table didSelectRowAtIndexPath:(NSIndexPath*)ip {
   [table deselectRowAtIndexPath:ip animated:YES];
-  if (ip.section == kExtrasSection && ip.row == ExtraCount()) {
+  const NSInteger sec = [self logical:ip.section];
+  if (sec == kExtrasSection && ip.row == ExtraCount()) {
     LpmAchievements* list = [LpmAchievements new];
     list.modalPresentationStyle = UIModalPresentationPageSheet;
     [self presentViewController:list animated:YES completion:nil];
     return;
   }
-  if (ip.section != kGame || ip.row != NSInteger(GameRows().count) || !self.shaderPreparation.canCompile) return;
+  if (sec != kGame || ip.row != NSInteger(GameRows().count) || !self.shaderPreparation.canCompile) return;
   self.shaderProgress = [LpmShaderProgress new];
   self.shaderProgress.modalPresentationStyle = UIModalPresentationFullScreen;
   self.shaderProgress.modalInPresentation = YES;
@@ -695,7 +910,8 @@ void RunIosLauncher(std::vector<std::string>* launcher_args) {
     }
     UIWindow* window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
                              : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    window.rootViewController = [LpmLauncher new];
+    LpmLauncher* launcher = [LpmLauncher new];
+    window.rootViewController = launcher;
     window.windowLevel = UIWindowLevelNormal + 1;
     [window makeKeyAndVisible];
     while (!g_play) {
@@ -704,13 +920,14 @@ void RunIosLauncher(std::vector<std::string>* launcher_args) {
       }
     }
     setenv("RECOMP_METAL_HUD", [d boolForKey:kHudKey] ? "1" : "0", 1);
-    window.hidden = YES;
-    window.rootViewController = nil;
     // The launcher was upright on an iPhone, the game is sideways: the
     // screen turns before SDL makes its window (the run loop gives the
-    // rotation its time).
+    // rotation its time). The launcher is still the scene's root here and
+    // now allows landscape (g_play is set); asking after it was gone, or
+    // while it allowed only portrait, was refused.
     if (IsPhone() && scene) {
       if (@available(iOS 16.0, *)) {
+        [launcher setNeedsUpdateOfSupportedInterfaceOrientations];
         UIWindowSceneGeometryPreferencesIOS* prefs =
             [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
         [scene requestGeometryUpdateWithPreferences:prefs
@@ -721,10 +938,16 @@ void RunIosLauncher(std::vector<std::string>* launcher_args) {
         while (until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:until];
       }
     }
+    window.hidden = YES;
+    window.rootViewController = nil;
 
     ApplyOptions(d);
     ApplyLauncherLanguage(d);
     ApplyLauncherHud(d);
+    // A phone's screen is rounded and notched: the minimap goes to the top
+    // with round health and armour gauges (minimap.cpp); set
+    // GTAIV_PHONE_HUD=0 to keep the plugin's own layout.
+    if (IsPhone()) setenv("GTAIV_PHONE_HUD", "1", 0);
     // The Mac's vsync choice does not apply: here the flag only makes a
     // frame wait for the display's next refresh (there is no tearing to
     // turn on), also with the frame limit off.
